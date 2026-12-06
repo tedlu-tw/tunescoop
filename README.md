@@ -10,8 +10,8 @@ It has two parts:
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
   and shows what it finds. (Not built yet.)
 
-Status: milestone M2 (Spotify sign-in, playlist listing, microphone capture,
-song recognition).
+Status: milestone M3 (Spotify sign-in, playlist listing, microphone capture,
+song recognition, Spotify matching and adding).
 
 ## Requirements
 
@@ -114,6 +114,26 @@ or `no match`. `--songs 3` repeats three times and waits for Enter between
 songs. `--file clip.wav` identifies a saved file instead of recording. `-v`
 logs Shazam's match details to stderr.
 
+## 7. Match a song on Spotify and add it
+
+Create a playlist you own for testing, find its ID with
+`python -m tunescoop playlists --modifiable`, then:
+
+```sh
+.venv/bin/python scripts/m3_add_one_track.py --playlist <id>
+```
+
+It checks that a made-up title finds nothing, matches a known track, adds it,
+and adds it again to confirm the duplicate is skipped. `--from-mic`
+identifies whatever is playing first. `--dry-run` matches without adding.
+
+How matching works: search Spotify by ISRC first, then by title and artist,
+then by plain text. A result is used only if its title and artist roughly
+match what Shazam heard, and it is not a different version (instrumental,
+remix, live, and so on) unless Shazam's title says so. If the ISRC is the
+same, either the title or the artist matching is enough. A song is skipped if
+the playlist already has the same Spotify track or the same ISRC.
+
 ## Development
 
 From `engine/`:
@@ -132,6 +152,8 @@ one per milestone:
 - `m1_record_clip.py`: records a clip from the microphone and saves it as
   WAV.
 - `m2_recognize_once.py`: records a clip and identifies the song.
+- `m3_add_one_track.py`: matches a track on Spotify and adds it to a
+  playlist.
 
 ## Known limits
 
@@ -139,6 +161,9 @@ one per milestone:
   can break or be rate limited without notice.
 - Spotify Development Mode needs a Premium owner and allows five users (see
   above).
+- When Shazam gives no ISRC and writes the artist in a different script than
+  Spotify does (for example 田馥甄 and Hebe Tien), the song is reported as
+  having no Spotify match instead of being added.
 
 ## Privacy
 
