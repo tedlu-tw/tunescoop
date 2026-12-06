@@ -2,10 +2,9 @@ import Foundation
 
 /// Which Spotify app (client ID) the engine signs in with.
 ///
-/// Packaged builds carry a client ID in Info.plist; development runs read
-/// it from the repo's .env. A person can instead enter the client ID of a
-/// Spotify app they created themselves. That one is kept in UserDefaults
-/// and wins over the others.
+/// Everyone signs in through a Spotify app they created themselves; its
+/// client ID is kept in UserDefaults. A packaged app has no other client
+/// ID. Development runs fall back to the repo's .env when none is set.
 enum SpotifyAppSettings {
     static let dashboardURL = URL(string: "https://developer.spotify.com/dashboard")!
     static let defaultRedirectURI = "http://127.0.0.1:8888/callback"

@@ -110,7 +110,7 @@ private struct HeaderRow: View {
                 if case .signedIn = model.auth {
                     Button("Sign Out of Spotify", action: model.signOut)
                         .disabled(model.phase != .idle)
-                    Button("Use Another Spotify App…", action: model.chooseAnotherSpotifyApp)
+                    Button("Change Spotify App…", action: model.chooseAnotherSpotifyApp)
                         .disabled(model.phase != .idle)
                     Divider()
                 }
@@ -272,15 +272,10 @@ private struct SignInCard: View {
                 Button("Listen without Spotify", action: model.useListOnly)
                     .disabled(model.engineStatus != .running)
                 HStack(spacing: Theme.Spacing.xs) {
-                    if model.ownClientID != nil {
-                        Text("Using your own Spotify app.")
-                            .foregroundStyle(.secondary)
-                        Button("Change") { model.showsSpotifyAppSetup = true }
-                            .buttonStyle(.link)
-                    } else {
-                        Button("Use your own Spotify app") { model.showsSpotifyAppSetup = true }
-                            .buttonStyle(.link)
+                    Button(model.ownClientID != nil ? "Change Spotify app" : "Set up your Spotify app") {
+                        model.showsSpotifyAppSetup = true
                     }
+                    .buttonStyle(.link)
                 }
                 .font(.caption)
             }

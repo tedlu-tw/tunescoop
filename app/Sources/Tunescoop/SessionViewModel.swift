@@ -268,19 +268,11 @@ final class SessionViewModel {
         signOut()
     }
 
-    /// Sign in with the person's own Spotify app from now on.
+    /// Sign in with this Spotify app from now on.
     func useOwnSpotifyApp(clientID: String) {
         guard phase == .idle, let id = SpotifyAppSettings.normalized(clientID) else { return }
         SpotifyAppSettings.ownClientID = id
         ownClientID = id
-        restartEngine()
-    }
-
-    /// Go back to the Spotify app built into Tunescoop.
-    func useBuiltInSpotifyApp() {
-        guard phase == .idle else { return }
-        SpotifyAppSettings.ownClientID = nil
-        ownClientID = nil
         restartEngine()
     }
 

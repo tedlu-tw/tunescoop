@@ -7,17 +7,15 @@
 # Needs: Xcode or the Command Line Tools, network access on the first run,
 # and Rosetta (to install the Intel engine on an Apple silicon Mac).
 #
-# Settings come from the environment, or from the repo's .env for the
-# Spotify values:
-#   SPOTIFY_CLIENT_ID      built into the app's Info.plist; set it to
-#                          "none" to build an app without one, where each
-#                          person signs in with a Spotify app of their own
-#   SPOTIFY_REDIRECT_URI   default http://127.0.0.1:8888/callback
-#   TUNESCOOP_BUNDLE_ID    default tw.tedlu.tunescoop
+# Settings come from the environment:
+#   SPOTIFY_REDIRECT_URI     default http://127.0.0.1:8888/callback; each
+#                            person's Spotify app must list it
+#   TUNESCOOP_BUNDLE_ID      default tw.tedlu.tunescoop
 #   TUNESCOOP_SIGN_IDENTITY  codesign identity; default "-" (ad-hoc)
 #
-# The Spotify client ID is not a secret with the PKCE flow, but the app it
-# goes into lives under dist/, which git ignores.
+# No Spotify client ID goes into the app, and .env is not read: everyone,
+# including you, signs in with a Spotify app of their own, entered in the
+# app.
 
 set -euo pipefail
 
@@ -56,20 +54,7 @@ py_sha256() {
     esac
 }
 
-# Read KEY from the environment, else from the repo's .env (without sourcing it).
-setting() {
-    local key="$1" default="${2:-}" value
-    value="${!key:-}"
-    if [ -z "$value" ] && [ -f "$ROOT/.env" ]; then
-        value="$(grep -E "^${key}=" "$ROOT/.env" | tail -1 | cut -d= -f2- | tr -d '"'"'" | xargs || true)"
-    fi
-    echo "${value:-$default}"
-}
-
-SPOTIFY_CLIENT_ID="$(setting SPOTIFY_CLIENT_ID)"
-SPOTIFY_REDIRECT_URI="$(setting SPOTIFY_REDIRECT_URI "http://127.0.0.1:8888/callback")"
-[ -n "$SPOTIFY_CLIENT_ID" ] || fail "SPOTIFY_CLIENT_ID is not set (environment or $ROOT/.env); use SPOTIFY_CLIENT_ID=none to build without one"
-[ "$SPOTIFY_CLIENT_ID" = "none" ] && SPOTIFY_CLIENT_ID=""
+SPOTIFY_REDIRECT_URI="${SPOTIFY_REDIRECT_URI:-http://127.0.0.1:8888/callback}"
 
 VERSION="$(grep -E '^version *=' "$ROOT/engine/pyproject.toml" | head -1 | cut -d'"' -f2)"
 BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
@@ -170,11 +155,6 @@ build_swift() {
     echo "   universal binary: $(lipo -archs "$BUILD/$APP_NAME")"
 }
 
-client_id_entry() {
-    [ -n "$SPOTIFY_CLIENT_ID" ] || return 0
-    printf '    <key>TunescoopSpotifyClientID</key>\n    <string>%s</string>' "$SPOTIFY_CLIENT_ID"
-}
-
 write_info_plist() {
     cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -205,7 +185,6 @@ write_info_plist() {
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Tunescoop listens through the microphone to identify the songs playing around you.</string>
-$(client_id_entry)
     <key>TunescoopSpotifyRedirectURI</key>
     <string>$SPOTIFY_REDIRECT_URI</string>
 </dict>
@@ -259,11 +238,7 @@ sign_app() {
 
 main() {
     log "Tunescoop $VERSION ($BUILD_NUMBER), bundle ID $BUNDLE_ID"
-    if [ -n "$SPOTIFY_CLIENT_ID" ]; then
-        echo "   Spotify client ID: ${SPOTIFY_CLIENT_ID:0:4}… (from environment or .env)"
-    else
-        echo "   No Spotify client ID: people will sign in with their own Spotify app"
-    fi
+    echo "   Spotify redirect URI: $SPOTIFY_REDIRECT_URI"
     mkdir -p "$BUILD" "$DIST"
     build_engine_wheel
     for arch in $ARCHS; do

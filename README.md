@@ -73,15 +73,15 @@ out of the response.
 To sign out, run `.venv/bin/python -m tunescoop auth --sign-out`. This
 deletes the cached token.
 
-### Using your own Spotify app
+### Your Spotify app in the menu bar app
 
-Development Mode allows five people per Spotify app. To get past that, a
-person can create their own Spotify app (steps 1 to 4 in section 1, which
-need Spotify Premium) and enter its Client ID in the menu bar app: click
-"Use your own Spotify app" under the sign-in button, or choose "Use Another
-Spotify App…" from the gear menu when signed in. The app keeps the ID in its
-preferences and passes it to the engine in place of the one from `.env` or
-the app's Info.plist. "Use Tunescoop's App" goes back.
+Everyone who uses Tunescoop signs in through a Spotify app of their own
+(steps 1 to 4 in section 1, which need Spotify Premium). The packaged app
+has no client ID built in: on first launch the sign-in card shows those
+steps and a field for the Client ID. "Change Spotify app" under the sign-in
+button, or "Change Spotify App…" in the gear menu when signed in, enters a
+different one. The app keeps the ID in its preferences and passes it to the
+engine. A development run with no ID entered uses the one in `.env`.
 
 Each cached token records the client ID it was granted to. After switching
 apps, the old token is ignored and you sign in again.
@@ -271,11 +271,13 @@ it runs on. The script:
 3. Builds the Swift app for both architectures and merges them.
 4. Assembles the bundle with an Info.plist that holds the bundle ID
    (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage
-   text, and your Spotify client ID and redirect URI from `.env`.
+   text, and the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default
+   `http://127.0.0.1:8888/callback`).
 
-To build an app with no Spotify client ID in it, run
-`SPOTIFY_CLIENT_ID=none packaging/build_app.sh`. Everyone who uses that copy
-then signs in with a Spotify app of their own; the sign-in card shows how.
+The app holds no Spotify client ID, and the script does not read `.env`.
+Each person, you included, enters the Client ID of their own Spotify app in
+the app. The packaged app also ignores any client ID or `.env` file in the
+environment it is started from.
 
 The app runs its engine with `python -I -B`, so it ignores any Python setup
 on the Mac and never writes into its own bundle. In the packaged app,
