@@ -2,6 +2,8 @@
 
 The token cache lives outside the repo at
 ~/Library/Application Support/Tunescoop/spotify_token.json with mode 0600.
+Each token is stamped with the client ID of the Spotify app it was granted
+to, so switching to another Spotify app means signing in again.
 """
 
 from __future__ import annotations
@@ -45,10 +47,15 @@ class SignInCancelledError(SignInError):
 
 
 class SecureTokenCache(CacheHandler):
-    """Stores the token JSON in a file only the current user can read."""
+    """Stores the token JSON in a file only the current user can read.
 
-    def __init__(self, path: Path = config.TOKEN_CACHE_PATH) -> None:
+    With `client_id` set, saved tokens are stamped with it, and a cached
+    token stamped with any other client ID (or none) is ignored.
+    """
+
+    def __init__(self, path: Path = config.TOKEN_CACHE_PATH, client_id: str | None = None) -> None:
         self.path = path
+        self.client_id = client_id
 
     def get_cached_token(self) -> dict[str, Any] | None:
         try:
@@ -65,6 +72,9 @@ class SecureTokenCache(CacheHandler):
             return None
         if not isinstance(token_info, dict):
             return None
+        if self.client_id is not None and token_info.get("client_id") != self.client_id:
+            log.info("Cached token is for another Spotify app; ignoring it")
+            return None
         if not token_info.get("access_token"):
             # spotipy decides whether to refresh only from expires_at, and
             # reads token_info["access_token"] directly when it thinks the
@@ -74,6 +84,8 @@ class SecureTokenCache(CacheHandler):
         return token_info
 
     def save_token_to_cache(self, token_info: dict[str, Any]) -> None:
+        if self.client_id is not None:
+            token_info = {**token_info, "client_id": self.client_id}
         directory = self.path.parent
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(dir=directory, prefix=".token-", suffix=".tmp")
@@ -95,6 +107,11 @@ class SecureTokenCache(CacheHandler):
         self.path.unlink(missing_ok=True)
 
 
+def default_cache() -> SecureTokenCache:
+    """The token cache for the configured Spotify app."""
+    return SecureTokenCache(client_id=config.spotify_settings().client_id)
+
+
 def make_auth_manager(
     cache: SecureTokenCache | None = None, open_browser: bool = True
 ) -> SpotifyPKCE:
@@ -103,7 +120,7 @@ def make_auth_manager(
         client_id=settings.client_id,
         redirect_uri=settings.redirect_uri,
         scope=" ".join(config.SPOTIFY_SCOPES),
-        cache_handler=cache or SecureTokenCache(),
+        cache_handler=cache or default_cache(),
         open_browser=open_browser,
         requests_timeout=REQUEST_TIMEOUT_SECONDS,
     )
@@ -198,7 +215,7 @@ def sign_in(
     cache: SecureTokenCache | None = None, cancel: threading.Event | None = None
 ) -> spotipy.Spotify:
     """Return a client, opening the browser to sign in if no usable token is cached."""
-    cache = cache or SecureTokenCache()
+    cache = cache or default_cache()
     if cache.has_refresh_token():
         manager = make_auth_manager(cache, open_browser=False)
         if manager.validate_token(cache.get_cached_token()) is not None:
@@ -211,7 +228,7 @@ def get_client(cache: SecureTokenCache | None = None) -> spotipy.Spotify:
 
     Raises NotSignedInError if there is no cached refresh token.
     """
-    cache = cache or SecureTokenCache()
+    cache = cache or default_cache()
     if not cache.has_refresh_token():
         raise NotSignedInError("Not signed in to Spotify. Run: python -m tunescoop auth")
     manager = make_auth_manager(cache, open_browser=False)

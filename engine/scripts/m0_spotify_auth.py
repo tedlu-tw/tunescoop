@@ -20,7 +20,7 @@ from tunescoop.spotify import auth, playlist
 
 
 def main() -> int:
-    cache = auth.SecureTokenCache()
+    cache = auth.default_cache()
 
     print("1. Signing in...")
     sp = auth.sign_in(cache)
