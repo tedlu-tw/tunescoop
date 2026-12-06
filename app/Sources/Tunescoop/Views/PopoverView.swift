@@ -22,24 +22,22 @@ struct PopoverView: View {
             case .unknown:
                 ConnectingCard(engineStatus: model.engineStatus)
             case .signedOut, .signingIn:
-                SignInCard(model: model)
-            case .signedIn:
-                ControlCard(model: model)
-                PlaylistPicker(
-                    playlists: model.playlists,
-                    selectedID: $model.selectedPlaylistID,
-                    enabled: model.phase == .idle,
-                    onRefresh: model.refreshPlaylists
-                )
-                if model.phase != .idle {
-                    WaveformPulse(isActive: model.isPopoverVisible && model.isListening)
-                        .padding(.vertical, Theme.Spacing.xs)
-                        .transition(.opacity)
-                } else if let summary = model.summary {
-                    SummaryRow(summary: summary, onDone: model.dismissSummary)
-                        .transition(.opacity)
+                if model.isListOnlyMode && !model.showsSpotifyAppSetup {
+                    SessionViews(model: model) {
+                        ListOnlyNote(model: model)
+                    }
+                } else {
+                    SignInCard(model: model)
                 }
-                ScoopsSection(model: model)
+            case .signedIn:
+                SessionViews(model: model) {
+                    PlaylistPicker(
+                        playlists: model.playlists,
+                        selectedID: $model.selectedPlaylistID,
+                        enabled: model.phase == .idle,
+                        onRefresh: model.refreshPlaylists
+                    )
+                }
             }
         }
         .padding(Theme.contentPadding)
@@ -49,7 +47,49 @@ struct PopoverView: View {
         .animation(stateAnimation, value: model.banners)
         .animation(stateAnimation, value: model.summary)
         .animation(stateAnimation, value: model.showsSpotifyAppSetup)
+        .animation(stateAnimation, value: model.isListOnlyMode)
         .background(WindowVisibilityTracker { model.isPopoverVisible = $0 })
+    }
+}
+
+/// The controls and song list, with `destination` (the playlist picker, or
+/// the list-only note) under the listening button.
+private struct SessionViews<Destination: View>: View {
+    let model: SessionViewModel
+    @ViewBuilder let destination: Destination
+
+    var body: some View {
+        ControlCard(model: model)
+        destination
+        if model.phase != .idle {
+            WaveformPulse(isActive: model.isPopoverVisible && model.isListening)
+                .padding(.vertical, Theme.Spacing.xs)
+                .transition(.opacity)
+        } else if let summary = model.summary {
+            SummaryRow(summary: summary, listOnly: model.sessionIsListOnly, onDone: model.dismissSummary)
+                .transition(.opacity)
+        }
+        ScoopsSection(model: model)
+    }
+}
+
+/// Shown in place of the playlist picker when listening without Spotify.
+private struct ListOnlyNote: View {
+    let model: SessionViewModel
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "list.bullet")
+                .foregroundStyle(.secondary)
+            Text("Songs are listed here, not added to Spotify.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Sign In", action: model.signInFromListOnly)
+                .controlSize(.small)
+                .disabled(model.phase != .idle)
+        }
     }
 }
 
@@ -229,6 +269,8 @@ private struct SignInCard: View {
                     .tint(Theme.accent)
                     .controlSize(.large)
                     .disabled(model.engineStatus != .running)
+                Button("Listen without Spotify", action: model.useListOnly)
+                    .disabled(model.engineStatus != .running)
                 HStack(spacing: Theme.Spacing.xs) {
                     if model.ownClientID != nil {
                         Text("Using your own Spotify app.")
@@ -270,11 +312,16 @@ private struct ConnectingCard: View {
 
 private struct SummaryRow: View {
     let summary: SummaryPayload
+    let listOnly: Bool
     let onDone: () -> Void
+
+    private var first: String {
+        listOnly ? "Found \(summary.found)" : "Added \(summary.added)"
+    }
 
     var body: some View {
         HStack {
-            Text("Added \(summary.added) · Skipped \(summary.skipped) · No match \(summary.noMatch)")
+            Text("\(first) · Skipped \(summary.skipped) · No match \(summary.noMatch)")
                 .font(.callout)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -293,15 +340,26 @@ private struct SummaryRow: View {
 private struct ScoopsSection: View {
     let model: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var copied = false
 
     private let rowHeight: CGFloat = 48
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack {
-                Text("Scooped this session")
+                Text(model.isListOnlyMode ? "Found this session" : "Scooped this session")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
+                if !model.scoops.isEmpty {
+                    Button(copied ? "Copied" : "Copy") {
+                        model.copySongList()
+                        copied = true
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .help("Copy the songs as text, one per line")
+                    .onChange(of: model.scoops) { copied = false }
+                }
                 Text("\(model.addedCount)")
                     .font(.subheadline)
                     .fontDesign(.rounded)
@@ -316,7 +374,7 @@ private struct ScoopsSection: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.s) {
                         ForEach(model.scoops) { scoop in
-                            ScoopRow(scoop: scoop)
+                            ScoopRow(scoop: scoop) { model.openInSpotify(scoop) }
                                 .frame(height: 40)
                                 .transition(
                                     reduceMotion

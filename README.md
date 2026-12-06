@@ -163,6 +163,9 @@ not recognize the audio), or `error`. Hearing the same song again within 3
 minutes is not reported, because a song is recognized again on every clip
 while it plays.
 
+Leave out `--playlist` to only list the songs: nothing is sent to Spotify
+and no sign-in is needed. Each new song is printed as `found`.
+
 Options: `--clip-seconds` (default 10), `--interval-seconds` (time between
 clip starts, default 20), `--dedupe-window` (default 180).
 
@@ -179,7 +182,7 @@ the playlist no longer exists or cannot be changed.
 
 Each session writes one CSV and one JSONL file to
 `~/Library/Application Support/Tunescoop/logs/`. Every clip is one row with
-its outcome: `added`, `skipped_duplicate`, `skipped_no_spotify_match`,
+its outcome: `added`, `found` (list only), `skipped_duplicate`, `skipped_no_spotify_match`,
 `no_match`, `repeat`, or `error`. The JSONL file also records the session
 settings at the start and the totals at the end.
 
@@ -196,8 +199,16 @@ swift build
 
 A waveform icon appears in the menu bar; there is no Dock icon or main
 window. Click it to choose a length and a playlist and start listening.
-The ∞ chip listens with no time limit until you press stop; the clock then
-counts up the time spent listening instead of down.
+The "No limit" chip listens until you press stop; the clock then counts up
+the time spent listening instead of down.
+
+To use Tunescoop without Spotify, click "Listen without Spotify" on the
+sign-in card. Songs are then only listed in the popover. The button next
+to each one opens a Spotify search for its title and artist (in the Spotify
+app if it is installed, otherwise on open.spotify.com): Shazam gives a
+Spotify search link, not the track itself. "Copy" copies the session's songs
+as text, one "Title – Artist" per line. The list is not kept after the app
+quits; the session log keeps every song found.
 Quit from the gear menu. Quitting also stops the engine.
 
 The app looks for the engine's Python in this order:
@@ -225,11 +236,13 @@ writes one JSON event per line on stdout. Logs go to stderr only.
 Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`,
 `list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`:
 `"mic"`), `stop`. `duration_seconds` is a positive integer, or `null` for no
-time limit; it must be present. With no limit, `state` events carry
+time limit; it must be present. `playlist_id` is a playlist ID, or `null` to
+list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry
 `remaining_seconds: null` while listening.
 
-Events: `auth`, `playlists`, `state`, `scoop`, `skipped`, `no_match`,
-`error`, `summary`. Field names are in
+Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only),
+`skipped`, `no_match`, `error`, `summary` (with `found` counting listed
+songs). Field names are in
 `engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors
 them. `playlists` lists only playlists you own or collaborate on.
 

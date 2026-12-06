@@ -13,6 +13,7 @@ EVENTS = [
     p.StateEvent("listening", 600),
     p.StateEvent("idle", None),
     p.ScoopEvent("T", "A", None, "spotify:track:x", "2026-12-06T21:00:00+08:00"),
+    p.FoundEvent("T", "A", "https://img", "2026-12-06T21:00:00+08:00"),
     p.SkippedEvent("T", "A", "no_spotify_match"),
     p.NoMatchEvent("2026-12-06T21:00:00+08:00"),
     p.ErrorEvent("rate_limited", "Slow down.", True),
@@ -25,10 +26,11 @@ EXPECTED_FIELDS = {
     "playlists": {"items"},
     "state": {"state", "remaining_seconds"},
     "scoop": {"title", "artist", "cover_url", "spotify_uri", "at"},
+    "found": {"title", "artist", "cover_url", "at"},
     "skipped": {"title", "artist", "reason"},
     "no_match": {"at"},
     "error": {"code", "message", "recoverable"},
-    "summary": {"added", "skipped", "no_match", "duration_seconds"},
+    "summary": {"added", "skipped", "no_match", "duration_seconds", "found"},
 }
 
 
@@ -104,3 +106,15 @@ def test_null_duration_means_no_limit():
 def test_missing_duration_is_an_error_not_unlimited():
     with pytest.raises(p.ProtocolError, match="null for no limit"):
         p.parse_command('{"type":"start","playlist_id":"x"}')
+
+
+def test_start_with_null_playlist_lists_only():
+    cmd = p.parse_command('{"type":"start","duration_seconds":60,"playlist_id":null}')
+    assert cmd.playlist_id is None
+    assert json.loads(p.encode_command(cmd))["playlist_id"] is None
+
+
+@pytest.mark.parametrize("value", ['""', "5", "false"])
+def test_start_rejects_bad_playlist_id(value):
+    with pytest.raises(p.ProtocolError, match="playlist_id"):
+        p.parse_command(f'{{"type":"start","duration_seconds":60,"playlist_id":{value}}}')

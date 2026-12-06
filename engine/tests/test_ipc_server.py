@@ -31,7 +31,9 @@ def run_server(lines, monkeypatch, signed_in=True, delay=0.05):
 
     def factory(cfg, sp, emit):
         async def cleanup():
-            cleaned.append(cfg.playlist_id)
+            cleaned.append(
+                (cfg.playlist_id, sp is not None) if cfg.playlist_id is None else cfg.playlist_id
+            )
 
         return FakeRunner(emit), cleanup
 
@@ -124,3 +126,12 @@ def test_emit_survives_closed_output():
     server = srv.EngineServer(Broken())
     server.emit(StateEvent("idle", None))
     server.emit(StateEvent("idle", None))  # no exception
+
+
+def test_list_only_session_needs_no_sign_in(monkeypatch):
+    start = '{"type":"start","duration_seconds":60,"playlist_id":null}'
+    events, cleaned = run_server([start, '{"type":"stop"}'], monkeypatch, signed_in=False)
+    assert not any(e["type"] == "error" for e in events)
+    assert not any(e["type"] == "auth" for e in events)
+    assert "state:listening" in types(events)
+    assert cleaned == [(None, False)]  # no Spotify client was built

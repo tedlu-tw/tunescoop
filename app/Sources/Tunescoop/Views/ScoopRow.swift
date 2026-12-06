@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// One song added this session.
+/// One song added (or, without Spotify, found) this session.
 struct ScoopRow: View {
     let scoop: Scoop
+    /// Opens a Spotify search for a song that was only listed.
+    let onOpen: () -> Void
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
@@ -30,11 +32,24 @@ struct ScoopRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Theme.accent)
-                .imageScale(.medium)
+            if scoop.wasAdded {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.accent)
+                    .imageScale(.medium)
+            } else {
+                Button(action: onOpen) {
+                    Image(systemName: "arrow.up.forward.app")
+                        .foregroundStyle(Theme.accent)
+                        .imageScale(.large)
+                }
+                .buttonStyle(.plain)
+                .help("Search for this song in Spotify")
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(scoop.title) by \(scoop.artist), added")
+        .accessibilityLabel("\(scoop.title) by \(scoop.artist), \(scoop.wasAdded ? "added" : "found")")
+        .accessibilityAction(named: "Search in Spotify") {
+            if !scoop.wasAdded { onOpen() }
+        }
     }
 }

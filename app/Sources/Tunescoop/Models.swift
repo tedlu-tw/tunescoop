@@ -65,6 +65,21 @@ struct ScoopPayload: Codable, Equatable {
     }
 }
 
+/// A song identified in a session without a playlist (list only).
+struct FoundPayload: Codable, Equatable {
+    let title: String
+    let artist: String
+    let coverURL: String?
+    let at: String
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case artist
+        case coverURL = "cover_url"
+        case at
+    }
+}
+
 enum SkipReason: String, Codable {
     case duplicate
     case noSpotifyMatch = "no_spotify_match"
@@ -91,12 +106,24 @@ struct SummaryPayload: Codable, Equatable {
     let skipped: Int
     let noMatch: Int
     let durationSeconds: Int
+    /// Songs listed in a session without a playlist.
+    let found: Int
 
     enum CodingKeys: String, CodingKey {
         case added
         case skipped
         case noMatch = "no_match"
         case durationSeconds = "duration_seconds"
+        case found
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        added = try c.decode(Int.self, forKey: .added)
+        skipped = try c.decode(Int.self, forKey: .skipped)
+        noMatch = try c.decode(Int.self, forKey: .noMatch)
+        durationSeconds = try c.decode(Int.self, forKey: .durationSeconds)
+        found = try c.decodeIfPresent(Int.self, forKey: .found) ?? 0
     }
 }
 
@@ -105,6 +132,7 @@ enum EngineEvent: Decodable, Equatable {
     case playlists(PlaylistsPayload)
     case state(StatePayload)
     case scoop(ScoopPayload)
+    case found(FoundPayload)
     case skipped(SkippedPayload)
     case noMatch(NoMatchPayload)
     case error(ErrorPayload)
@@ -120,6 +148,7 @@ enum EngineEvent: Decodable, Equatable {
         case "playlists": self = .playlists(try PlaylistsPayload(from: decoder))
         case "state": self = .state(try StatePayload(from: decoder))
         case "scoop": self = .scoop(try ScoopPayload(from: decoder))
+        case "found": self = .found(try FoundPayload(from: decoder))
         case "skipped": self = .skipped(try SkippedPayload(from: decoder))
         case "no_match": self = .noMatch(try NoMatchPayload(from: decoder))
         case "error": self = .error(try ErrorPayload(from: decoder))
@@ -137,15 +166,16 @@ enum EngineCommand: Equatable {
     case cancelSignIn
     case signOut
     case listPlaylists
-    /// `durationSeconds` nil means no time limit; it is sent as JSON null.
-    case start(durationSeconds: Int?, playlistID: String)
+    /// `durationSeconds` nil means no time limit; `playlistID` nil means
+    /// list the songs without Spotify. Both are sent as JSON null.
+    case start(durationSeconds: Int?, playlistID: String?)
     case stop
 
     private struct Simple: Encodable { let type: String }
 
     private struct Start: Encodable {
         let durationSeconds: Int?
-        let playlistID: String
+        let playlistID: String?
 
         enum CodingKeys: String, CodingKey {
             case type
@@ -154,8 +184,8 @@ enum EngineCommand: Equatable {
             case source
         }
 
-        // Written by hand so a nil duration is sent as null; the synthesized
-        // encoder would leave the key out, which the engine rejects.
+        // Written by hand so nil values are sent as null; the synthesized
+        // encoder would leave the keys out, which the engine rejects.
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode("start", forKey: .type)

@@ -1,5 +1,8 @@
 """The listening loop: capture, recognize, match, add. No UI code.
 
+Without a playlist target the loop only lists songs: each new song is
+reported with a `found` event and nothing touches Spotify.
+
 Events (see ipc/protocol.py) go to an `emit` callback, so the same loop
 serves the command line and the app.
 
@@ -30,6 +33,7 @@ from tunescoop.audio.base import AudioError, MicrophonePermissionError, Streamin
 from tunescoop.ipc.protocol import (
     ErrorEvent,
     Event,
+    FoundEvent,
     NoMatchEvent,
     ScoopEvent,
     SkippedEvent,
@@ -53,10 +57,11 @@ MAX_BACKOFF_SECONDS = 60.0
 
 @dataclass(frozen=True)
 class SessionConfig:
-    """`duration_seconds` None means no time limit: run until stopped."""
+    """`duration_seconds` None means no time limit: run until stopped.
+    `playlist_id` None means list songs only, without Spotify."""
 
     duration_seconds: float | None
-    playlist_id: str
+    playlist_id: str | None
     clip_seconds: float = 10.0
     interval_seconds: float = 20.0
     dedupe_window_seconds: float = 180.0
@@ -148,7 +153,7 @@ class SessionRunner:
         config: SessionConfig,
         source: StreamingAudioSource,
         recognizer: Recognizer,
-        target: PlaylistTarget,
+        target: PlaylistTarget | None,
         emit: Callable[[Event], None],
         session_log: SessionLog | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -167,6 +172,7 @@ class SessionRunner:
         self.added = 0
         self.skipped = 0
         self.no_match = 0
+        self.found = 0
 
     # -- control -------------------------------------------------------------
 
@@ -182,7 +188,8 @@ class SessionRunner:
             self._stop.set()
         self._start = self._clock()
         try:
-            await asyncio.to_thread(self.target.prepare)
+            if self.target is not None:
+                await asyncio.to_thread(self.target.prepare)
             await asyncio.to_thread(self.source.start)
         except SessionSetupError as exc:
             return self._finish_early(ErrorEvent(exc.code, str(exc), recoverable=False))
@@ -240,10 +247,12 @@ class SessionRunner:
             skipped=self.skipped,
             no_match=self.no_match,
             duration_seconds=int(round(self._clock() - self._start)),
+            found=self.found,
         )
         if self._log:
             self._log.end(
                 added=summary.added,
+                found=summary.found,
                 skipped=summary.skipped,
                 no_match=summary.no_match,
                 duration_seconds=summary.duration_seconds,
@@ -347,7 +356,15 @@ class SessionRunner:
             return True
         if self._dedupe.was_added(key):
             self._dedupe.mark_seen(key)
-            self._skip(track, "duplicate", "added earlier this session")
+            earlier = "added" if self.target is not None else "found"
+            self._skip(track, "duplicate", f"{earlier} earlier this session")
+            return True
+
+        if self.target is None:
+            self._dedupe.mark_added(key)
+            self.found += 1
+            self._emit(FoundEvent(track.title, track.artist, track.cover_url, now_iso()))
+            self._record("found", track)
             return True
 
         try:

@@ -55,16 +55,19 @@ SPOTIFY_ERRORS = (SpotifyException, SpotifyOauthError, requests.RequestException
 
 
 def _default_session_factory(
-    cfg: SessionConfig, sp: spotipy.Spotify, emit: Callable[[Event], None]
+    cfg: SessionConfig, sp: spotipy.Spotify | None, emit: Callable[[Event], None]
 ) -> tuple[SessionRunner, Callable[[], object]]:
-    """Build a real session. Returns the runner and an async cleanup callable."""
+    """Build a real session. Returns the runner and an async cleanup callable.
+
+    Without a playlist (list only), `sp` is None and Spotify is not used.
+    """
     recognizer = ShazamioRecognizer()
     session_log = SessionLog()
     runner = SessionRunner(
         cfg,
         source=MicrophoneStream(),
         recognizer=recognizer,
-        target=SpotifyTarget(sp, cfg.playlist_id),
+        target=(SpotifyTarget(sp, cfg.playlist_id) if sp is not None and cfg.playlist_id else None),
         emit=emit,
         session_log=session_log,
     )
@@ -271,10 +274,12 @@ class EngineServer:
         if self.session_running:
             self._error("already_running", "A session is already running.", True)
             return
-        sp = await self._client()
-        if sp is None:
-            self._error("not_signed_in", "Sign in to Spotify first.", False)
-            return
+        sp: spotipy.Spotify | None = None
+        if command.playlist_id is not None:
+            sp = await self._client()
+            if sp is None:
+                self._error("not_signed_in", "Sign in to Spotify first.", False)
+                return
         defaults = config.SessionSettings()
         cfg = SessionConfig(
             duration_seconds=command.duration_seconds,
