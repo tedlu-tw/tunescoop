@@ -100,15 +100,20 @@ class ShazamioRecognizer:
                 self._shazam.recognize(wav, max_skew=self._max_skew), self._timeout
             )
         except RateLimited as exc:
+            log.debug("Shazam rate limit: %s", exc)
             raise RecognitionError(
-                f"Shazam rate limited the request: {exc}", code="rate_limited", rate_limited=True
+                "Shazam is limiting requests. Waiting before the next try.",
+                code="rate_limited",
+                rate_limited=True,
             ) from exc
         except (BadResponseStatus, BadContentType, FailedDecodeJson) as exc:
-            raise RecognitionError(f"Shazam gave an unusable answer: {exc}") from exc
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            raise RecognitionError(
-                f"Could not reach Shazam: {exc or type(exc).__name__}", code="network"
-            ) from exc
+            log.debug("Shazam bad answer: %s", exc)
+            raise RecognitionError("Shazam gave an unusable answer.") from exc
+        except asyncio.TimeoutError as exc:
+            raise RecognitionError("Shazam did not answer in time.", code="network") from exc
+        except aiohttp.ClientError as exc:
+            log.debug("Shazam connection error: %r", exc)
+            raise RecognitionError("Could not reach Shazam.", code="network") from exc
         if not isinstance(response, dict):
             raise RecognitionError(f"Shazam returned {type(response).__name__}, expected an object")
 
