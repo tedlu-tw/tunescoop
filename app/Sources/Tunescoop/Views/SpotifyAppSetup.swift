@@ -75,7 +75,7 @@ struct SpotifyAppSetup: View {
                 if !model.spotifyAppMissing {
                     Button("Cancel") { model.showsSpotifyAppSetup = false }
                 }
-                Button("Use This App", action: save)
+                Button("Save and Sign In", action: save)
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.accent)
                     .disabled(validID == nil || model.phase != .idle)

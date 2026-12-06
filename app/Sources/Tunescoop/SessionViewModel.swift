@@ -103,6 +103,9 @@ final class SessionViewModel {
     private(set) var ownClientID = SpotifyAppSettings.ownClientID
     /// Show the steps for using your own Spotify app instead of sign-in.
     var showsSpotifyAppSetup = false
+    /// Open the browser sign-in once the restarted engine reports it is
+    /// signed out (after a new Spotify app was saved).
+    @ObservationIgnored private var signInAfterRestart = false
 
     // UI
     private(set) var banners: [Banner] = []
@@ -268,11 +271,12 @@ final class SessionViewModel {
         signOut()
     }
 
-    /// Sign in with this Spotify app from now on.
+    /// Save this Spotify app and sign in through it.
     func useOwnSpotifyApp(clientID: String) {
         guard phase == .idle, let id = SpotifyAppSettings.normalized(clientID) else { return }
         SpotifyAppSettings.ownClientID = id
         ownClientID = id
+        signInAfterRestart = true
         restartEngine()
     }
 
@@ -320,6 +324,7 @@ final class SessionViewModel {
         case let .auth(payload):
             if payload.signedIn {
                 auth = .signedIn(name: payload.displayName)
+                signInAfterRestart = false
                 listOnly = false
                 spotifyAppMissing = false
                 showsSpotifyAppSetup = false
@@ -328,6 +333,10 @@ final class SessionViewModel {
             } else {
                 auth = .signedOut
                 playlists = []
+                if signInAfterRestart {
+                    signInAfterRestart = false
+                    signIn()
+                }
             }
 
         case let .playlists(payload):
@@ -403,6 +412,7 @@ final class SessionViewModel {
         startRequested = false
         if payload.code == "config" {
             // No Spotify client ID: the sign-in card shows how to add one.
+            signInAfterRestart = false
             spotifyAppMissing = true
             auth = .signedOut
             return
