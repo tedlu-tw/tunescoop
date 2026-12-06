@@ -65,8 +65,13 @@ def spotify_settings() -> SpotifySettings:
 
 @dataclass(frozen=True)
 class SessionSettings:
-    """Timing for the listening loop (used from M4)."""
+    """Timing for the listening loop.
+
+    Shazam (through ShazamIO) accepted about 3 recognitions per minute when
+    measured in December 2026; at one clip every 15 s, every 4th request got
+    HTTP 429. One clip every 20 s stays at that rate.
+    """
 
     clip_seconds: float = 10.0
-    interval_seconds: float = 7.0
+    interval_seconds: float = 20.0
     dedupe_window_seconds: float = 180.0

@@ -3,10 +3,26 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
+import signal
 import sys
+import time
 
 from tunescoop import config
+from tunescoop.audio.mic import MicrophoneStream
+from tunescoop.ipc.protocol import (
+    ErrorEvent,
+    Event,
+    NoMatchEvent,
+    ScoopEvent,
+    SkippedEvent,
+    StateEvent,
+    SummaryEvent,
+)
+from tunescoop.recognition.shazamio_impl import ShazamioRecognizer
+from tunescoop.session.log import SessionLog
+from tunescoop.session.runner import SessionConfig, SessionRunner, SpotifyTarget
 from tunescoop.spotify import auth, playlist
 
 
@@ -38,6 +54,90 @@ def _cmd_playlists(args: argparse.Namespace) -> int:
     return 0
 
 
+def _clock_text(seconds: int) -> str:
+    h, rest = divmod(max(0, seconds), 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+class _ConsolePrinter:
+    """Prints session events as readable lines on stdout."""
+
+    def __init__(self) -> None:
+        self._last_minute: int | None = None
+
+    def __call__(self, event: Event) -> None:
+        stamp = time.strftime("%H:%M:%S")
+        if isinstance(event, StateEvent):
+            if event.state == "listening" and event.remaining_seconds is not None:
+                minute = event.remaining_seconds // 60
+                if minute != self._last_minute:
+                    self._last_minute = minute
+                    print(f"[{stamp}] listening, {_clock_text(event.remaining_seconds)} left")
+            elif event.state == "stopping":
+                print(f"[{stamp}] stopping")
+        elif isinstance(event, ScoopEvent):
+            print(f"[{stamp}] added      {event.title} - {event.artist}")
+        elif isinstance(event, SkippedEvent):
+            reason = event.reason.replace("_", " ")
+            print(f"[{stamp}] skipped    {event.title} - {event.artist} ({reason})")
+        elif isinstance(event, NoMatchEvent):
+            print(f"[{stamp}] no match")
+        elif isinstance(event, ErrorEvent):
+            tail = "will retry" if event.recoverable else "stopping"
+            print(f"[{stamp}] error      {event.code}: {event.message} ({tail})")
+        elif isinstance(event, SummaryEvent):
+            print(
+                f"Added {event.added} · Skipped {event.skipped} · No match {event.no_match}"
+                f" · {_clock_text(event.duration_seconds)}"
+            )
+        sys.stdout.flush()
+
+
+async def _run_session(cfg: SessionConfig) -> int:
+    sp = auth.get_client()
+    session_log = SessionLog()
+    recognizer = ShazamioRecognizer()
+    runner = SessionRunner(
+        cfg,
+        source=MicrophoneStream(),
+        recognizer=recognizer,
+        target=SpotifyTarget(sp, cfg.playlist_id),
+        emit=_ConsolePrinter(),
+        session_log=session_log,
+    )
+    loop = asyncio.get_running_loop()
+
+    def on_signal() -> None:
+        print("Stopping after the current clip. Press Ctrl-C again to quit now.")
+        runner.request_stop()
+        # A second Ctrl-C gets Python's default handling (KeyboardInterrupt).
+        loop.remove_signal_handler(signal.SIGINT)
+
+    loop.add_signal_handler(signal.SIGINT, on_signal)
+    loop.add_signal_handler(signal.SIGTERM, runner.request_stop)
+    try:
+        await runner.run()
+    finally:
+        await recognizer.close()
+        session_log.close()
+    print(f"Log: {session_log.csv_path}")
+    print(f"     {session_log.jsonl_path}")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    defaults = config.SessionSettings()
+    cfg = SessionConfig(
+        duration_seconds=args.minutes * 60,
+        playlist_id=args.playlist,
+        clip_seconds=args.clip_seconds or defaults.clip_seconds,
+        interval_seconds=args.interval_seconds or defaults.interval_seconds,
+        dedupe_window_seconds=args.dedupe_window or defaults.dedupe_window_seconds,
+    )
+    return asyncio.run(_run_session(cfg))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tunescoop")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging to stderr")
@@ -52,6 +152,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--modifiable", action="store_true", help="only playlists you own or collaborate on"
     )
     p_pl.set_defaults(func=_cmd_playlists)
+
+    p_run = sub.add_parser("run", help="listen and add songs to a playlist")
+    p_run.add_argument("--minutes", type=float, required=True, help="how long to listen")
+    p_run.add_argument("--playlist", required=True, help="playlist ID (see `playlists`)")
+    p_run.add_argument("--clip-seconds", type=float, help="length of each clip (default 10)")
+    p_run.add_argument(
+        "--interval-seconds", type=float, help="time between clip starts (default 20)"
+    )
+    p_run.add_argument(
+        "--dedupe-window", type=float, help="seconds to ignore a repeated song (default 180)"
+    )
+    p_run.set_defaults(func=_cmd_run)
     return parser
 
 
@@ -62,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
     )
+    for noisy in ("spotipy", "urllib3", "aiohttp", "aiohttp_retry", "shazamio", "asyncio"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         return int(args.func(args))
     except (config.ConfigError, auth.NotSignedInError) as exc:
