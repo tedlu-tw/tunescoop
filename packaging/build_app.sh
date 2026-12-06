@@ -14,6 +14,7 @@
 #                          person signs in with a Spotify app of their own
 #   SPOTIFY_REDIRECT_URI   default http://127.0.0.1:8888/callback
 #   TUNESCOOP_BUNDLE_ID    default tw.tedlu.tunescoop
+#   TUNESCOOP_SIGN_IDENTITY  codesign identity; default "-" (ad-hoc)
 #
 # The Spotify client ID is not a secret with the PKCE flow, but the app it
 # goes into lives under dist/, which git ignores.
@@ -23,6 +24,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Tunescoop"
 BUNDLE_ID="${TUNESCOOP_BUNDLE_ID:-tw.tedlu.tunescoop}"
+SIGN_IDENTITY="${TUNESCOOP_SIGN_IDENTITY:--}"
 MIN_MACOS="14.0"
 ARCHS="arm64 x86_64"
 
@@ -223,9 +225,36 @@ assemble() {
     done
     write_info_plist
     printf 'APPL????' > "$APP/Contents/PkgInfo"
-    # Minimal ad-hoc signature so the bundle has a stable identity locally.
-    # Proper inside-out signing with the hardened runtime is milestone P2.
-    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP" 2>&1 | grep -v "replacing existing signature" || true
+}
+
+# Sign from the inside out: every library and extension module, then each
+# engine's Python, then the app. All with the hardened runtime. Ad-hoc by
+# default; Gatekeeper then asks testers to approve the app once.
+# codesign, quiet unless it fails.
+sign() {
+    local out
+    out="$(codesign "$@" 2>&1)" || { printf '%s\n' "$out" >&2; fail "codesign failed for ${*: -1}"; }
+}
+
+sign_app() {
+    local ents="$ROOT/packaging/entitlements" count=0 flags f
+    flags=(--force --sign "$SIGN_IDENTITY" --options runtime)
+    [ "$SIGN_IDENTITY" = "-" ] || flags+=(--timestamp)
+    log "Signing (identity: $SIGN_IDENTITY)"
+    while IFS= read -r -d '' f; do
+        case "$f" in */bin/python$PY_MINOR) continue ;; esac
+        file -h -b "$f" | grep -q '^Mach-O' || continue
+        sign "${flags[@]}" "$f"
+        count=$((count + 1))
+    done < <(find "$APP/Contents/Resources" -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0)
+    echo "   $count libraries"
+    for arch in $ARCHS; do
+        sign "${flags[@]}" --entitlements "$ents/python.entitlements" \
+            "$APP/Contents/Resources/engine/$arch/python/bin/python$PY_MINOR"
+    done
+    sign "${flags[@]}" --entitlements "$ents/app.entitlements" --identifier "$BUNDLE_ID" "$APP"
+    codesign --verify --strict --deep "$APP"
+    echo "   verified: $(codesign -dv "$APP" 2>&1 | grep -o 'flags=[^ ]*')"
 }
 
 main() {
@@ -242,6 +271,7 @@ main() {
     done
     build_swift
     assemble
+    sign_app
     log "Done"
     echo "   $APP"
     du -sh "$APP" | awk '{print "   size: " $1}'
