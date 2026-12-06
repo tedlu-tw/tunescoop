@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build dist/Tunescoop.app: the menu bar app with an embedded Python engine,
-# for Apple silicon and Intel in one bundle.
+# for Apple silicon and Intel in one bundle. Also writes dist/Tunescoop.zip,
+# the file to attach to a release, and its SHA-256.
 #
 # Usage: packaging/build_app.sh
 #
@@ -236,6 +237,24 @@ sign_app() {
     echo "   verified: $(codesign -dv "$APP" 2>&1 | grep -o 'flags=[^ ]*')"
 }
 
+# Zip without extended attributes: with them, Archive Utility writes ._
+# files next to the bundle's symlinks and the signature no longer verifies.
+# Then unzip a copy and check the signature survived.
+make_zip() {
+    local zip="$DIST/$APP_NAME.zip" check="$BUILD/zip-check"
+    log "Zipping"
+    rm -f "$zip" "$zip.sha256"
+    ditto -c -k --norsrc --noextattr --keepParent "$APP" "$zip"
+    rm -rf "$check"
+    mkdir -p "$check"
+    ditto -x -k "$zip" "$check"
+    codesign --verify --strict --deep "$check/$APP_NAME.app" || fail "signature broken after unzipping"
+    rm -rf "$check"
+    (cd "$DIST" && shasum -a 256 "$APP_NAME.zip" > "$APP_NAME.zip.sha256")
+    echo "   $zip ($(( $(stat -f%z "$zip") / 1000000 )) MB)"
+    echo "   sha256 $(cut -d' ' -f1 "$zip.sha256")"
+}
+
 main() {
     log "Tunescoop $VERSION ($BUILD_NUMBER), bundle ID $BUNDLE_ID"
     echo "   Spotify redirect URI: $SPOTIFY_REDIRECT_URI"
@@ -247,6 +266,7 @@ main() {
     build_swift
     assemble
     sign_app
+    make_zip
     log "Done"
     echo "   $APP"
     du -sh "$APP" | awk '{print "   size: " $1}'
