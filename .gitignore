@@ -12,6 +12,11 @@ __pycache__/
 # Runtime output
 logs/
 
+# Packaging output and downloads
+build/
+/dist/
+packaging/.cache/
+
 # Swift / Xcode
 .build/
 *.xcuserstate
