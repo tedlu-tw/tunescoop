@@ -369,3 +369,18 @@ one per milestone:
 
 Everything runs on your Mac. The engine makes network calls only to Shazam
 (for recognition) and the Spotify Web API. There is no analytics.
+
+## License
+
+Copyright (C) 2026 Hao-Tian Ted Lu
+
+Tunescoop is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3, as published by the
+Free Software Foundation. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE)
+for the full text.
+
+The packaged app includes Python and third-party packages under their own
+licenses (MIT, BSD, Apache 2.0, MPL 2.0 and PSF), all compatible with the
+GPL version 3. Their license files are inside the app, next to each package.
