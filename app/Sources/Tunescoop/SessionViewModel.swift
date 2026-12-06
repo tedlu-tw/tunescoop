@@ -165,7 +165,21 @@ final class SessionViewModel {
         sessionTotalSeconds = selectedDurationSeconds ?? 0
         sessionIsUnlimited = selectedDurationSeconds == nil
         sessionStartDate = nil
-        engine.send(.start(durationSeconds: selectedDurationSeconds, playlistID: playlist.id))
+        let duration = selectedDurationSeconds
+        Task { [weak self] in
+            let allowed = await MicrophonePermission.ensureAllowed()
+            guard let self else { return }
+            guard allowed else {
+                self.startRequested = false
+                self.showError(ErrorPayload(
+                    code: "mic_permission_denied",
+                    message: "Microphone access is denied.",
+                    recoverable: false
+                ))
+                return
+            }
+            self.engine.send(.start(durationSeconds: duration, playlistID: playlist.id))
+        }
     }
 
     func stop() {

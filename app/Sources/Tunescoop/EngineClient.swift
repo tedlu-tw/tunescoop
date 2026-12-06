@@ -5,12 +5,24 @@ import Foundation
 /// Resolution order:
 /// 1. Environment: TUNESCOOP_PYTHON and TUNESCOOP_ENGINE_DIR.
 /// 2. UserDefaults: "pythonPath" and "engineDirectory".
-/// 3. The first `engine/.venv/bin/python` found walking up from the app's
+/// 3. The Python embedded in the app bundle (packaged builds):
+///    Contents/Resources/engine/<arm64|x86_64>/python/bin/python3.
+/// 4. The first `engine/.venv/bin/python` found walking up from the app's
 ///    executable, then from the current directory. This finds the repo when
 ///    the app is run with `swift run` from `app/`.
 struct EngineLocation: Equatable {
     let python: URL
     let engineDirectory: URL
+    /// True for the Python embedded in a packaged app.
+    var isBundled = false
+
+    static var bundleArchitecture: String {
+        #if arch(arm64)
+            "arm64"
+        #else
+            "x86_64"
+        #endif
+    }
 
     static func resolve(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -26,6 +38,14 @@ struct EngineLocation: Equatable {
                 ?? pythonURL.deletingLastPathComponent().deletingLastPathComponent()
                     .deletingLastPathComponent()
             return EngineLocation(python: pythonURL, engineDirectory: dir)
+        }
+
+        if let resources = Bundle.main.resourceURL {
+            let root = resources.appendingPathComponent("engine/\(bundleArchitecture)")
+            let candidate = root.appendingPathComponent("python/bin/python3")
+            if fileManager.isExecutableFile(atPath: candidate.path) {
+                return EngineLocation(python: candidate, engineDirectory: root, isBundled: true)
+            }
         }
 
         var starts: [URL] = []
@@ -139,10 +159,23 @@ final class EngineClient {
 
         let process = Process()
         process.executableURL = location.python
-        process.arguments = ["-m", "tunescoop", "serve"]
+        // Bundled Python: -I ignores the user's Python settings and folders;
+        // -B never writes .pyc files, which would change the signed bundle.
+        process.arguments = (location.isBundled ? ["-I", "-B"] : []) + ["-m", "tunescoop", "serve"]
         process.currentDirectoryURL = location.engineDirectory
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONUNBUFFERED"] = "1"
+        // Packaged builds carry the Spotify settings in Info.plist, so testers
+        // need no .env file. Values already in the environment win.
+        let info = Bundle.main.infoDictionary ?? [:]
+        for (plistKey, envKey) in [
+            ("TunescoopSpotifyClientID", "SPOTIFY_CLIENT_ID"),
+            ("TunescoopSpotifyRedirectURI", "SPOTIFY_REDIRECT_URI"),
+        ] where environment[envKey] == nil {
+            if let value = info[plistKey] as? String, !value.isEmpty {
+                environment[envKey] = value
+            }
+        }
         process.environment = environment
 
         let input = Pipe()
