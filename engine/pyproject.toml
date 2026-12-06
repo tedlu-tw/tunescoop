@@ -13,6 +13,7 @@ dependencies = [
     "sounddevice",
     "numpy",
     "python-dotenv",
+    "pyobjc-framework-AVFoundation; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

@@ -26,7 +26,9 @@ class PlaylistInfo:
 def _track_count(item: dict[str, Any]) -> int | None:
     # Spotify renamed the playlist "tracks" object to "items" in February 2026.
     # Apps created after that get "items"; older apps may still get "tracks".
-    # The object is absent for playlists the user neither owns nor collaborates on.
+    # Spotify's migration guide says the object can be absent for playlists the
+    # user neither owns nor collaborates on; observed in December 2026, it was
+    # still returned with a total for those playlists.
     for key in ("items", "tracks"):
         ref = item.get(key)
         if isinstance(ref, dict) and isinstance(ref.get("total"), int):
