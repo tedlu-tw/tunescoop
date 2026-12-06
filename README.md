@@ -10,7 +10,7 @@ It has two parts:
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
   and shows what it finds. (Not built yet.)
 
-Status: milestone M0 (Spotify sign-in and playlist listing).
+Status: milestone M1 (Spotify sign-in, playlist listing, microphone capture).
 
 ## Requirements
 
@@ -67,8 +67,8 @@ listening for one request. Port 8888 must be free while you sign in.
 
 `playlists` prints one line per playlist: ID, track count, name, and whether
 you own it or it is collaborative. Add `--modifiable` to show only playlists
-Tunescoop can add songs to. The track count shows `?` when Spotify does not
-return one, which happens for playlists you neither own nor collaborate on.
+Tunescoop can add songs to. The track count shows `?` if Spotify leaves it
+out of the response.
 
 To sign out, run `.venv/bin/python -m tunescoop auth --sign-out`. This
 deletes the cached token.
@@ -78,6 +78,27 @@ deletes the cached token.
 `~/Library/Application Support/Tunescoop/spotify_token.json`, readable only
 by your user (mode 0600). It holds the access token and the refresh token.
 Nothing is stored inside the repo.
+
+## 5. Test the microphone
+
+```sh
+.venv/bin/python scripts/m1_record_clip.py --play
+```
+
+This records 10 seconds from the default input device, saves it to
+`~/Library/Application Support/Tunescoop/m1_clip.wav`, and plays it back.
+Use `--seconds` and `--out` to change the length and location.
+
+The engine records mono 16-bit audio at the device's own rate if that is
+44.1 or 48 kHz, otherwise at whichever of the two the device accepts.
+
+### Microphone permission
+
+macOS asks for microphone access the first time. When you run the engine
+from the command line, the permission belongs to your terminal or editor
+(Terminal, iTerm, VS Code), not to Python. If access is denied, the engine
+stops with this fix: allow microphone access in System Settings, Privacy &
+Security, Microphone, for that app.
 
 ## Development
 
@@ -94,6 +115,8 @@ one per milestone:
 
 - `m0_spotify_auth.py`: signs in, lists playlists, then removes the cached
   access token and checks that the refresh token gets a new one.
+- `m1_record_clip.py`: records a clip from the microphone and saves it as
+  WAV.
 
 ## Known limits
 
