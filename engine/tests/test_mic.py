@@ -108,3 +108,32 @@ def test_record_clip_returns_wav(monkeypatch):
     source._samplerate = 48000
     with wave.open(io.BytesIO(source.record_clip(0.5))) as w:
         assert (w.getframerate(), w.getnframes()) == (48000, 24000)
+
+
+def test_stream_ring_buffer_returns_latest_samples_across_wrap():
+    stream = mic.MicrophoneStream(buffer_seconds=1.0)
+    stream.samplerate = 10
+    stream._buf = np.zeros(10, np.int16)
+    stream._stream = object()  # pretend it is running
+    stream._append(np.arange(1, 8, dtype=np.int16))  # 1..7
+    assert stream.buffered_seconds() == 0.7
+    assert list(stream.latest_samples(0.3)) == [5, 6, 7]
+    stream._append(np.arange(8, 14, dtype=np.int16))  # 8..13, wraps
+    assert stream.buffered_seconds() == 1.0
+    assert list(stream.latest_samples(1.0)) == list(range(4, 14))
+    assert list(stream.latest_samples(0.4)) == [10, 11, 12, 13]
+    stream._append(np.arange(100, 125, dtype=np.int16))  # longer than the buffer
+    assert list(stream.latest_samples(1.0)) == list(range(115, 125))
+
+
+def test_stream_reports_stall_and_silence(monkeypatch):
+    stream = mic.MicrophoneStream(buffer_seconds=1.0)
+    stream.samplerate = 10
+    stream._buf = np.zeros(10, np.int16)
+    stream._stream = object()
+    stream._append(np.zeros(10, np.int16))
+    with pytest.raises(MicrophonePermissionError):
+        stream.latest_samples(1.0)
+    stream._last_callback -= 5
+    with pytest.raises(AudioError, match="stopped delivering"):
+        stream.latest_samples(1.0)
