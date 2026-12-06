@@ -199,6 +199,7 @@ assemble() {
     rm -rf "$APP"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/engine"
     cp "$BUILD/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
+    cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
     for arch in $ARCHS; do
         mkdir -p "$APP/Contents/Resources/engine/$arch"
         ditto "$BUILD/engine-$arch/python" "$APP/Contents/Resources/engine/$arch/python"
