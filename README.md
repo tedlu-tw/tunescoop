@@ -78,7 +78,8 @@ deletes the cached token.
 Everyone who uses Tunescoop signs in through a Spotify app of their own
 (steps 1 to 4 in section 1, which need Spotify Premium). The packaged app
 has no client ID built in: on first launch the sign-in card shows those
-steps and a field for the Client ID. "Change Spotify app" under the sign-in
+steps and a field for the Client ID; "Save and Sign In" stores it and opens
+Spotify's sign-in page. "Change Spotify app" under the sign-in
 button, or "Change Spotify App…" in the gear menu when signed in, enters a
 different one. The app keeps the ID in its preferences and passes it to the
 engine. A development run with no ID entered uses the one in `.env`.
