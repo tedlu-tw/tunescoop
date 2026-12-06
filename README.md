@@ -10,7 +10,8 @@ It has two parts:
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
   and shows what it finds. (Not built yet.)
 
-Status: milestone M1 (Spotify sign-in, playlist listing, microphone capture).
+Status: milestone M2 (Spotify sign-in, playlist listing, microphone capture,
+song recognition).
 
 ## Requirements
 
@@ -100,6 +101,19 @@ from the command line, the permission belongs to your terminal or editor
 stops with this fix: allow microphone access in System Settings, Privacy &
 Security, Microphone, for that app.
 
+## 6. Identify a song
+
+Play a song near the Mac, then:
+
+```sh
+.venv/bin/python scripts/m2_recognize_once.py
+```
+
+It records 10 seconds and prints the title, artist, ISRC, and cover art URL,
+or `no match`. `--songs 3` repeats three times and waits for Enter between
+songs. `--file clip.wav` identifies a saved file instead of recording. `-v`
+logs Shazam's match details to stderr.
+
 ## Development
 
 From `engine/`:
@@ -117,6 +131,7 @@ one per milestone:
   access token and checks that the refresh token gets a new one.
 - `m1_record_clip.py`: records a clip from the microphone and saves it as
   WAV.
+- `m2_recognize_once.py`: records a clip and identifies the song.
 
 ## Known limits
 
