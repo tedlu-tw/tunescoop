@@ -48,6 +48,7 @@ struct PopoverView: View {
         .animation(stateAnimation, value: model.auth)
         .animation(stateAnimation, value: model.banners)
         .animation(stateAnimation, value: model.summary)
+        .animation(stateAnimation, value: model.showsSpotifyAppSetup)
         .background(WindowVisibilityTracker { model.isPopoverVisible = $0 })
     }
 }
@@ -68,6 +69,8 @@ private struct HeaderRow: View {
             Menu {
                 if case .signedIn = model.auth {
                     Button("Sign Out of Spotify", action: model.signOut)
+                        .disabled(model.phase != .idle)
+                    Button("Use Another Spotify App…", action: model.chooseAnotherSpotifyApp)
                         .disabled(model.phase != .idle)
                     Divider()
                 }
@@ -194,6 +197,19 @@ private struct SignInCard: View {
     let model: SessionViewModel
 
     var body: some View {
+        Group {
+            if model.spotifyAppMissing || model.showsSpotifyAppSetup {
+                SpotifyAppSetup(model: model)
+            } else {
+                signIn
+            }
+        }
+        .padding(Theme.Spacing.xl)
+        .frame(maxWidth: .infinity)
+        .card()
+    }
+
+    private var signIn: some View {
         VStack(spacing: Theme.Spacing.m) {
             Text("Tunescoop adds the songs it hears to one of your Spotify playlists.")
                 .font(.callout)
@@ -213,11 +229,20 @@ private struct SignInCard: View {
                     .tint(Theme.accent)
                     .controlSize(.large)
                     .disabled(model.engineStatus != .running)
+                HStack(spacing: Theme.Spacing.xs) {
+                    if model.ownClientID != nil {
+                        Text("Using your own Spotify app.")
+                            .foregroundStyle(.secondary)
+                        Button("Change") { model.showsSpotifyAppSetup = true }
+                            .buttonStyle(.link)
+                    } else {
+                        Button("Use your own Spotify app") { model.showsSpotifyAppSetup = true }
+                            .buttonStyle(.link)
+                    }
+                }
+                .font(.caption)
             }
         }
-        .padding(Theme.Spacing.xl)
-        .frame(maxWidth: .infinity)
-        .card()
     }
 }
 

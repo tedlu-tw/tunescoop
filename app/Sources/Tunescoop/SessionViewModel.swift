@@ -86,6 +86,14 @@ final class SessionViewModel {
         didSet { UserDefaults.standard.set(selectedPlaylistID, forKey: "selectedPlaylistID") }
     }
 
+    // Spotify app
+    /// The engine has no Spotify client ID to sign in with.
+    private(set) var spotifyAppMissing = false
+    /// Client ID of the person's own Spotify app, if they set one up.
+    private(set) var ownClientID = SpotifyAppSettings.ownClientID
+    /// Show the steps for using your own Spotify app instead of sign-in.
+    var showsSpotifyAppSetup = false
+
     // UI
     private(set) var banners: [Banner] = []
     var isPopoverVisible = false
@@ -199,6 +207,38 @@ final class SessionViewModel {
         engine.send(.signOut)
     }
 
+    /// Sign out and show the steps for switching to another Spotify app.
+    func chooseAnotherSpotifyApp() {
+        showsSpotifyAppSetup = true
+        signOut()
+    }
+
+    /// Sign in with the person's own Spotify app from now on.
+    func useOwnSpotifyApp(clientID: String) {
+        guard phase == .idle, let id = SpotifyAppSettings.normalized(clientID) else { return }
+        SpotifyAppSettings.ownClientID = id
+        ownClientID = id
+        restartEngine()
+    }
+
+    /// Go back to the Spotify app built into Tunescoop.
+    func useBuiltInSpotifyApp() {
+        guard phase == .idle else { return }
+        SpotifyAppSettings.ownClientID = nil
+        ownClientID = nil
+        restartEngine()
+    }
+
+    /// The engine reads the Spotify settings when it starts.
+    private func restartEngine() {
+        showsSpotifyAppSetup = false
+        spotifyAppMissing = false
+        auth = .unknown
+        playlists = []
+        banners.removeAll { ["config", "sign_in_failed", "spotify_auth", "not_signed_in"].contains($0.code) }
+        engine.restart()
+    }
+
     func refreshPlaylists() {
         engine.send(.listPlaylists)
     }
@@ -233,6 +273,8 @@ final class SessionViewModel {
         case let .auth(payload):
             if payload.signedIn {
                 auth = .signedIn(name: payload.displayName)
+                spotifyAppMissing = false
+                showsSpotifyAppSetup = false
                 engine.send(.listPlaylists)
                 banners.removeAll { $0.code == "spotify_auth" || $0.code == "not_signed_in" }
             } else {
@@ -303,6 +345,12 @@ final class SessionViewModel {
 
     private func showError(_ payload: ErrorPayload) {
         startRequested = false
+        if payload.code == "config" {
+            // No Spotify client ID: the sign-in card shows how to add one.
+            spotifyAppMissing = true
+            auth = .signedOut
+            return
+        }
         if payload.code == "spotify_auth" || payload.code == "not_signed_in" {
             auth = .signedOut
         }

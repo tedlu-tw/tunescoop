@@ -142,6 +142,16 @@ final class EngineClient {
         kill(process.processIdentifier, SIGKILL)
     }
 
+    /// Stop the engine and start a new one, for example after the Spotify
+    /// app changed. Blocks for at most about 4 s.
+    func restart() {
+        shutdown()
+        process = nil
+        stdin = nil
+        restartDelay = 1
+        start()
+    }
+
     private func waitForExit(_ process: Process, seconds: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while process.isRunning && Date() < deadline {
@@ -165,8 +175,12 @@ final class EngineClient {
         process.currentDirectoryURL = location.engineDirectory
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONUNBUFFERED"] = "1"
-        // Packaged builds carry the Spotify settings in Info.plist, so testers
-        // need no .env file. Values already in the environment win.
+        // The person's own Spotify app, if they set one up, comes first.
+        // Packaged builds carry the other Spotify settings in Info.plist, so
+        // testers need no .env file; values already in the environment win.
+        if let ownClientID = SpotifyAppSettings.ownClientID {
+            environment["SPOTIFY_CLIENT_ID"] = ownClientID
+        }
         let info = Bundle.main.infoDictionary ?? [:]
         for (plistKey, envKey) in [
             ("TunescoopSpotifyClientID", "SPOTIFY_CLIENT_ID"),
