@@ -175,20 +175,18 @@ final class EngineClient {
         process.currentDirectoryURL = location.engineDirectory
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONUNBUFFERED"] = "1"
-        // The person's own Spotify app, if they set one up, comes first.
-        // Packaged builds carry the other Spotify settings in Info.plist, so
-        // testers need no .env file; values already in the environment win.
+        // The Spotify app is the person's own: its client ID comes from the
+        // app's settings. A packaged app uses nothing else, not even a
+        // client ID or .env file in the environment it was started from;
+        // development runs fall back to the repo's .env.
         if let ownClientID = SpotifyAppSettings.ownClientID {
             environment["SPOTIFY_CLIENT_ID"] = ownClientID
+        } else if location.isBundled {
+            environment["SPOTIFY_CLIENT_ID"] = nil
         }
-        let info = Bundle.main.infoDictionary ?? [:]
-        for (plistKey, envKey) in [
-            ("TunescoopSpotifyClientID", "SPOTIFY_CLIENT_ID"),
-            ("TunescoopSpotifyRedirectURI", "SPOTIFY_REDIRECT_URI"),
-        ] where environment[envKey] == nil {
-            if let value = info[plistKey] as? String, !value.isEmpty {
-                environment[envKey] = value
-            }
+        if location.isBundled {
+            environment["TUNESCOOP_ENV_FILE"] = nil
+            environment["SPOTIFY_REDIRECT_URI"] = SpotifyAppSettings.redirectURI
         }
         process.environment = environment
 

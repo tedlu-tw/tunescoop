@@ -20,10 +20,10 @@ struct SpotifyAppSetup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Use your own Spotify app")
+            Text("Set up your Spotify app")
                 .font(.headline)
             if model.spotifyAppMissing {
-                Text("This copy of Tunescoop has no Spotify app set up. Create one to sign in.")
+                Text("Tunescoop signs in to Spotify through an app you create in Spotify's developer dashboard. It takes a few minutes.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -68,11 +68,6 @@ struct SpotifyAppSetup: View {
             HStack(spacing: Theme.Spacing.s) {
                 if model.spotifyAppMissing {
                     Button("Listen without Spotify", action: model.useListOnly)
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
-                }
-                if model.ownClientID != nil {
-                    Button("Use Tunescoop's App", action: model.useBuiltInSpotifyApp)
                         .buttonStyle(.borderless)
                         .controlSize(.small)
                 }
