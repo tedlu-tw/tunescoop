@@ -1,0 +1,108 @@
+# Tunescoop
+
+A macOS menu bar tool that listens through the microphone for a period you
+choose, identifies the songs it hears, and adds each one to a Spotify playlist.
+
+It has two parts:
+
+- `engine/`: Python. Records audio, identifies songs, finds them on Spotify,
+  and adds them to a playlist. Works on its own from the command line.
+- `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
+  and shows what it finds. (Not built yet.)
+
+Status: milestone M0 (Spotify sign-in and playlist listing).
+
+## Requirements
+
+- macOS 14 or later
+- Python 3.10 or later
+- A Spotify account, and a Spotify app you create in the Spotify developer
+  dashboard (see below)
+
+## 1. Create a Spotify app
+
+1. Go to <https://developer.spotify.com/dashboard> and create an app.
+2. Under Redirect URIs, add exactly `http://127.0.0.1:8888/callback`.
+   Spotify does not accept `localhost` here; use `127.0.0.1`.
+3. Under APIs used, select Web API.
+4. Copy the Client ID. Tunescoop uses the PKCE flow, so it does not need the
+   client secret.
+
+Spotify Development Mode limits:
+
+- The owner of the Spotify app must have an active Spotify Premium
+  subscription. If Premium lapses, the app stops working until it is renewed.
+- At most five Spotify users can sign in to the app. Add each one under
+  User Management in the dashboard.
+
+## 2. Configure
+
+From the repo root:
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env` and set `SPOTIFY_CLIENT_ID`. Keep `SPOTIFY_REDIRECT_URI` the same
+as the redirect URI in the dashboard. `.env` is ignored by git.
+
+## 3. Set up the engine
+
+```sh
+cd engine
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+```
+
+## 4. Sign in and list playlists
+
+```sh
+.venv/bin/python -m tunescoop auth
+.venv/bin/python -m tunescoop playlists
+```
+
+`auth` opens your browser to the Spotify consent page. After you approve,
+Spotify redirects to `http://127.0.0.1:8888/callback`, where the engine is
+listening for one request. Port 8888 must be free while you sign in.
+
+`playlists` prints one line per playlist: ID, track count, name, and whether
+you own it or it is collaborative. Add `--modifiable` to show only playlists
+Tunescoop can add songs to. The track count shows `?` when Spotify does not
+return one, which happens for playlists you neither own nor collaborate on.
+
+To sign out, run `.venv/bin/python -m tunescoop auth --sign-out`. This
+deletes the cached token.
+
+### Where the token is stored
+
+`~/Library/Application Support/Tunescoop/spotify_token.json`, readable only
+by your user (mode 0600). It holds the access token and the refresh token.
+Nothing is stored inside the repo.
+
+## Development
+
+From `engine/`:
+
+```sh
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/pytest
+```
+
+`engine/scripts/` holds smoke tests that call real services and run by hand,
+one per milestone:
+
+- `m0_spotify_auth.py`: signs in, lists playlists, then removes the cached
+  access token and checks that the refresh token gets a new one.
+
+## Known limits
+
+- Song recognition uses ShazamIO, an unofficial client for Shazam's API. It
+  can break or be rate limited without notice.
+- Spotify Development Mode needs a Premium owner and allows five users (see
+  above).
+
+## Privacy
+
+Everything runs on your Mac. The engine makes network calls only to Shazam
+(for recognition) and the Spotify Web API. There is no analytics.
