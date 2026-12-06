@@ -210,3 +210,11 @@ def test_stops_on_time():
 )
 def test_backoff_doubles_and_caps_at_60(failures, expected):
     assert backoff_seconds(failures, 7) == expected
+
+
+def test_no_time_limit_runs_until_stopped():
+    events, summary = run_session([None, track("A"), None], duration=None)
+    listening = [e for e in events if isinstance(e, StateEvent) and e.state == "listening"]
+    assert listening and all(e.remaining_seconds is None for e in listening)
+    assert (summary.added, summary.no_match) == (1, 2)
+    assert events[-1] == StateEvent("idle", None)

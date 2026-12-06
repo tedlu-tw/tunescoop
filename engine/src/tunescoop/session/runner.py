@@ -53,7 +53,9 @@ MAX_BACKOFF_SECONDS = 60.0
 
 @dataclass(frozen=True)
 class SessionConfig:
-    duration_seconds: float
+    """`duration_seconds` None means no time limit: run until stopped."""
+
+    duration_seconds: float | None
     playlist_id: str
     clip_seconds: float = 10.0
     interval_seconds: float = 20.0
@@ -192,7 +194,11 @@ class SessionRunner:
 
         # Restart the clock so setup time does not eat into the session.
         self._start = self._clock()
-        deadline = self._start + self.config.duration_seconds
+        deadline = (
+            math.inf
+            if self.config.duration_seconds is None
+            else self._start + self.config.duration_seconds
+        )
         if self._log:
             self._log.start(
                 playlist_id=self.config.playlist_id,
@@ -213,7 +219,9 @@ class SessionRunner:
 
     # -- internals -----------------------------------------------------------
 
-    def _remaining(self, deadline: float) -> int:
+    def _remaining(self, deadline: float) -> int | None:
+        if math.isinf(deadline):
+            return None
         return max(0, math.ceil(deadline - self._clock()))
 
     def _elapsed(self) -> float:

@@ -1,0 +1,185 @@
+import Foundation
+
+// Codable mirrors of engine/src/tunescoop/ipc/protocol.py. Field names match
+// the JSON exactly through explicit CodingKeys.
+
+// MARK: - Events (engine to app)
+
+struct AuthPayload: Codable, Equatable {
+    let signedIn: Bool
+    let displayName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case signedIn = "signed_in"
+        case displayName = "display_name"
+    }
+}
+
+struct PlaylistItem: Codable, Equatable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let trackCount: Int?
+    let owned: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case trackCount = "track_count"
+        case owned
+    }
+}
+
+struct PlaylistsPayload: Codable, Equatable {
+    let items: [PlaylistItem]
+}
+
+enum SessionState: String, Codable {
+    case idle
+    case listening
+    case stopping
+}
+
+struct StatePayload: Codable, Equatable {
+    let state: SessionState
+    let remainingSeconds: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case state
+        case remainingSeconds = "remaining_seconds"
+    }
+}
+
+struct ScoopPayload: Codable, Equatable {
+    let title: String
+    let artist: String
+    let coverURL: String?
+    let spotifyURI: String
+    let at: String
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case artist
+        case coverURL = "cover_url"
+        case spotifyURI = "spotify_uri"
+        case at
+    }
+}
+
+enum SkipReason: String, Codable {
+    case duplicate
+    case noSpotifyMatch = "no_spotify_match"
+}
+
+struct SkippedPayload: Codable, Equatable {
+    let title: String
+    let artist: String
+    let reason: SkipReason
+}
+
+struct NoMatchPayload: Codable, Equatable {
+    let at: String
+}
+
+struct ErrorPayload: Codable, Equatable {
+    let code: String
+    let message: String
+    let recoverable: Bool
+}
+
+struct SummaryPayload: Codable, Equatable {
+    let added: Int
+    let skipped: Int
+    let noMatch: Int
+    let durationSeconds: Int
+
+    enum CodingKeys: String, CodingKey {
+        case added
+        case skipped
+        case noMatch = "no_match"
+        case durationSeconds = "duration_seconds"
+    }
+}
+
+enum EngineEvent: Decodable, Equatable {
+    case auth(AuthPayload)
+    case playlists(PlaylistsPayload)
+    case state(StatePayload)
+    case scoop(ScoopPayload)
+    case skipped(SkippedPayload)
+    case noMatch(NoMatchPayload)
+    case error(ErrorPayload)
+    case summary(SummaryPayload)
+    case unknown(type: String)
+
+    private enum TypeKey: String, CodingKey { case type }
+
+    init(from decoder: Decoder) throws {
+        let type = try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type)
+        switch type {
+        case "auth": self = .auth(try AuthPayload(from: decoder))
+        case "playlists": self = .playlists(try PlaylistsPayload(from: decoder))
+        case "state": self = .state(try StatePayload(from: decoder))
+        case "scoop": self = .scoop(try ScoopPayload(from: decoder))
+        case "skipped": self = .skipped(try SkippedPayload(from: decoder))
+        case "no_match": self = .noMatch(try NoMatchPayload(from: decoder))
+        case "error": self = .error(try ErrorPayload(from: decoder))
+        case "summary": self = .summary(try SummaryPayload(from: decoder))
+        default: self = .unknown(type: type)
+        }
+    }
+}
+
+// MARK: - Commands (app to engine)
+
+enum EngineCommand: Equatable {
+    case authStatus
+    case signIn
+    case cancelSignIn
+    case signOut
+    case listPlaylists
+    /// `durationSeconds` nil means no time limit; it is sent as JSON null.
+    case start(durationSeconds: Int?, playlistID: String)
+    case stop
+
+    private struct Simple: Encodable { let type: String }
+
+    private struct Start: Encodable {
+        let durationSeconds: Int?
+        let playlistID: String
+
+        enum CodingKeys: String, CodingKey {
+            case type
+            case durationSeconds = "duration_seconds"
+            case playlistID = "playlist_id"
+            case source
+        }
+
+        // Written by hand so a nil duration is sent as null; the synthesized
+        // encoder would leave the key out, which the engine rejects.
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode("start", forKey: .type)
+            try container.encode(durationSeconds, forKey: .durationSeconds)
+            try container.encode(playlistID, forKey: .playlistID)
+            try container.encode("mic", forKey: .source)
+        }
+    }
+
+    /// One JSON object followed by a newline.
+    func jsonLine() throws -> Data {
+        let encoder = JSONEncoder()
+        var data: Data
+        switch self {
+        case .authStatus: data = try encoder.encode(Simple(type: "auth_status"))
+        case .signIn: data = try encoder.encode(Simple(type: "sign_in"))
+        case .cancelSignIn: data = try encoder.encode(Simple(type: "cancel_sign_in"))
+        case .signOut: data = try encoder.encode(Simple(type: "sign_out"))
+        case .listPlaylists: data = try encoder.encode(Simple(type: "list_playlists"))
+        case .stop: data = try encoder.encode(Simple(type: "stop"))
+        case let .start(durationSeconds, playlistID):
+            data = try encoder.encode(Start(durationSeconds: durationSeconds, playlistID: playlistID))
+        }
+        data.append(0x0A)
+        return data
+    }
+}

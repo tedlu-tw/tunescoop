@@ -8,11 +8,9 @@ It has two parts:
 - `engine/`: Python. Records audio, identifies songs, finds them on Spotify,
   and adds them to a playlist. Works on its own from the command line.
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
-  and shows what it finds. (Not built yet.)
+  and shows what it finds. It has no recognition or Spotify code of its own.
 
-Status: milestone M4. The engine works from the command line: it listens for
-a set time and adds the songs it hears to a playlist. The menu bar app is not
-built yet.
+Status: milestone M5. Microphone only; system audio is planned separately.
 
 ## Requirements
 
@@ -143,7 +141,8 @@ the playlist already has the same Spotify track or the same ISRC.
 
 The engine listens through the microphone, identifies songs, and adds each
 new one to the playlist. It stops when the time is up, or after the current
-clip when you press Ctrl-C (press it twice to quit at once).
+clip when you press Ctrl-C (press it twice to quit at once). Leave out
+`--minutes` to listen with no time limit, until you press Ctrl-C.
 
 Each line shows what happened: `added`, `skipped` (already in the playlist,
 already added this session, or not found on Spotify), `no match` (Shazam did
@@ -171,6 +170,63 @@ its outcome: `added`, `skipped_duplicate`, `skipped_no_spotify_match`,
 `no_match`, `repeat`, or `error`. The JSONL file also records the session
 settings at the start and the totals at the end.
 
+## 9. Run the menu bar app
+
+Set up the engine first (steps 1 to 4). Then, with Xcode or the Command Line
+Tools installed:
+
+```sh
+cd app
+swift build
+.build/debug/Tunescoop
+```
+
+A waveform icon appears in the menu bar; there is no Dock icon or main
+window. Click it to choose a length and a playlist and start listening.
+The ∞ chip listens with no time limit until you press stop; the clock then
+counts up the time spent listening instead of down.
+Quit from the gear menu. Quitting also stops the engine.
+
+The app looks for the engine's Python in this order:
+
+1. `TUNESCOOP_PYTHON` (and optionally `TUNESCOOP_ENGINE_DIR`) in the
+   environment.
+2. The `pythonPath` and `engineDirectory` user defaults:
+   `defaults write Tunescoop pythonPath /path/to/engine/.venv/bin/python`.
+3. The first `engine/.venv/bin/python` found in a folder above the app's
+   executable or the current directory. Running from `app/` finds this
+   repo's engine.
+
+If the engine exits unexpectedly, the app restarts it (after 1 second,
+doubling up to 30 seconds) and shows a notice. If the app quits or
+crashes, the engine notices its input closing and exits.
+
+Microphone permission belongs to the app that launched Tunescoop (your
+terminal or editor) until Tunescoop is packaged as a `.app`.
+
+### Engine protocol
+
+`python -m tunescoop serve` reads one JSON command per line on stdin and
+writes one JSON event per line on stdout. Logs go to stderr only.
+
+Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`,
+`list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`:
+`"mic"`), `stop`. `duration_seconds` is a positive integer, or `null` for no
+time limit; it must be present. With no limit, `state` events carry
+`remaining_seconds: null` while listening.
+
+Events: `auth`, `playlists`, `state`, `scoop`, `skipped`, `no_match`,
+`error`, `summary`. Field names are in
+`engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors
+them. `playlists` lists only playlists you own or collaborate on.
+
+To try it by hand:
+
+```sh
+cd engine
+printf '%s\n' '{"type":"auth_status"}' '{"type":"list_playlists"}' | .venv/bin/python -m tunescoop serve
+```
+
 ## Development
 
 From `engine/`:
@@ -180,6 +236,8 @@ From `engine/`:
 .venv/bin/ruff format --check .
 .venv/bin/pytest
 ```
+
+From `app/`: `swift build`.
 
 `engine/scripts/` holds smoke tests that call real services and run by hand,
 one per milestone:
