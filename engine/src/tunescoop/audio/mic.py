@@ -1,0 +1,158 @@
+"""Microphone capture: mono 16-bit WAV at 44.1 or 48 kHz."""
+
+from __future__ import annotations
+
+import io
+import logging
+import threading
+import wave
+from collections.abc import Callable
+
+import numpy as np
+import sounddevice as sd
+
+from tunescoop.audio.base import AudioError, MicrophonePermissionError
+
+log = logging.getLogger(__name__)
+
+PREFERRED_RATES = (48000, 44100)
+PERMISSION_PROMPT_TIMEOUT_SECONDS = 60.0
+
+PERMISSION_FIX = (
+    "Allow microphone access in System Settings, Privacy & Security, Microphone "
+    "for the app that runs Tunescoop (your terminal or editor when run from the "
+    "command line)."
+)
+
+# AVAuthorizationStatus values from AVFoundation.
+STATUS_NOT_DETERMINED = 0
+STATUS_RESTRICTED = 1
+STATUS_DENIED = 2
+STATUS_AUTHORIZED = 3
+
+
+def _av_status() -> int | None:
+    """Return the AVFoundation microphone status, or None if pyobjc is unavailable."""
+    try:
+        import AVFoundation as av  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    return int(av.AVCaptureDevice.authorizationStatusForMediaType_(av.AVMediaTypeAudio))
+
+
+def _av_request_access(timeout: float) -> bool:
+    """Show the macOS microphone prompt and wait for the answer."""
+    import AVFoundation as av  # type: ignore[import-not-found]
+
+    done = threading.Event()
+    result = {"granted": False}
+
+    def handler(granted: bool) -> None:
+        result["granted"] = bool(granted)
+        done.set()
+
+    av.AVCaptureDevice.requestAccessForMediaType_completionHandler_(av.AVMediaTypeAudio, handler)
+    if not done.wait(timeout):
+        return False
+    return result["granted"]
+
+
+def ensure_permission(
+    status_fn: Callable[[], int | None] = _av_status,
+    request_fn: Callable[[float], bool] = _av_request_access,
+    timeout: float = PERMISSION_PROMPT_TIMEOUT_SECONDS,
+) -> None:
+    """Raise MicrophonePermissionError unless macOS allows microphone access.
+
+    If the user has not been asked yet, this shows the system prompt and waits.
+    """
+    status = status_fn()
+    if status is None or status == STATUS_AUTHORIZED:
+        return
+    if status == STATUS_NOT_DETERMINED:
+        log.info("Asking macOS for microphone access")
+        if request_fn(timeout):
+            return
+        raise MicrophonePermissionError(f"Microphone access was not granted. {PERMISSION_FIX}")
+    if status == STATUS_RESTRICTED:
+        raise MicrophonePermissionError(
+            "Microphone access is blocked by a device policy (for example, Screen Time "
+            "or a management profile)."
+        )
+    raise MicrophonePermissionError(f"Microphone access is denied. {PERMISSION_FIX}")
+
+
+def choose_samplerate(device: int | str | None = None) -> int:
+    """Pick 44.1 or 48 kHz, preferring the device's own default rate."""
+    try:
+        info = sd.query_devices(device, kind="input")
+    except (ValueError, sd.PortAudioError) as exc:
+        raise AudioError(f"No usable input device: {exc}") from exc
+    default_rate = int(info["default_samplerate"])
+    candidates = [default_rate] if default_rate in PREFERRED_RATES else []
+    candidates += [r for r in PREFERRED_RATES if r != default_rate]
+    for rate in candidates:
+        try:
+            sd.check_input_settings(device=device, channels=1, samplerate=rate, dtype="int16")
+        except (ValueError, sd.PortAudioError):
+            continue
+        return rate
+    raise AudioError(f"Input device {info['name']!r} supports neither 44.1 nor 48 kHz mono.")
+
+
+def encode_wav(samples: np.ndarray, samplerate: int) -> bytes:
+    """Encode mono int16 samples as a WAV file."""
+    pcm = np.ascontiguousarray(samples, dtype=np.int16).reshape(-1)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(samplerate)
+        wav.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+class MicrophoneSource:
+    """Records clips from an input device (the system default if `device` is None)."""
+
+    def __init__(self, device: int | str | None = None) -> None:
+        self.device = device
+        self._samplerate: int | None = None
+        self._permission_checked = False
+
+    @property
+    def samplerate(self) -> int:
+        if self._samplerate is None:
+            self._samplerate = choose_samplerate(self.device)
+        return self._samplerate
+
+    def record_samples(self, seconds: float) -> np.ndarray:
+        """Record and return mono int16 samples."""
+        if seconds <= 0:
+            raise ValueError("seconds must be positive")
+        if not self._permission_checked:
+            ensure_permission()
+            self._permission_checked = True
+        rate = self.samplerate
+        frames = int(round(seconds * rate))
+        try:
+            with sd.InputStream(
+                device=self.device, channels=1, samplerate=rate, dtype="int16"
+            ) as stream:
+                data, overflowed = stream.read(frames)
+        except sd.PortAudioError as exc:
+            raise AudioError(f"Could not record from the microphone: {exc}") from exc
+        if overflowed:
+            log.warning("Input overflow while recording; some samples were dropped")
+        samples = np.asarray(data, dtype=np.int16).reshape(-1)
+        if not np.any(samples):
+            # A working microphone always has some noise. Exact zeros mean macOS
+            # is withholding audio, usually because access is denied or the
+            # permission prompt is still open.
+            raise MicrophonePermissionError(
+                f"The microphone returned only silence. {PERMISSION_FIX}"
+            )
+        return samples
+
+    def record_clip(self, seconds: float) -> bytes:
+        return encode_wav(self.record_samples(seconds), self.samplerate)
