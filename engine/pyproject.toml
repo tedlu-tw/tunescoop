@@ -8,7 +8,9 @@ version = "0.1.0"
 description = "Identify songs from the microphone and add them to a Spotify playlist."
 requires-python = ">=3.10"
 dependencies = [
-    "shazamio",
+    "shazamio>=0.9",
+    "aiohttp",
+    "aiohttp-retry",
     "spotipy>=2.26",
     "sounddevice",
     "numpy",
