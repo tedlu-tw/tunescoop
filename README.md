@@ -227,6 +227,35 @@ cd engine
 printf '%s\n' '{"type":"auth_status"}' '{"type":"list_playlists"}' | .venv/bin/python -m tunescoop serve
 ```
 
+## 10. Build Tunescoop.app
+
+```sh
+packaging/build_app.sh
+```
+
+This produces `dist/Tunescoop.app`: one app for Apple silicon and Intel
+Macs (macOS 14 or later) that needs no Python, venv, or `.env` on the Mac
+it runs on. The script:
+
+1. Downloads Python 3.13 for both architectures (python-build-standalone,
+   pinned and checked against SHA-256 sums) into `packaging/.cache/`.
+2. Installs the engine and its dependencies into each, from prebuilt wheels
+   only, and precompiles them. It runs the Intel Python under Rosetta, so
+   building on an Apple silicon Mac needs Rosetta installed.
+3. Builds the Swift app for both architectures and merges them.
+4. Assembles the bundle with an Info.plist that holds the bundle ID
+   (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage
+   text, and your Spotify client ID and redirect URI from `.env`.
+
+The app runs its engine with `python -I -B`, so it ignores any Python setup
+on the Mac and never writes into its own bundle. In the packaged app,
+Tunescoop asks for microphone access itself, so the macOS prompt names
+Tunescoop. PyObjC is left out of the bundled engine: the app handles the
+permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
+
+The app is about 230 MB, about 92 MB zipped. Signing for other Macs is not
+set up yet.
+
 ## Development
 
 From `engine/`:
