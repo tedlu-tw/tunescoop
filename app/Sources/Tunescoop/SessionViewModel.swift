@@ -1,0 +1,345 @@
+import AppKit
+import Observation
+import SwiftUI
+
+struct Scoop: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let artist: String
+    let coverURL: URL?
+    let spotifyURI: String
+}
+
+struct Banner: Identifiable, Equatable {
+    enum Kind: Equatable {
+        /// Dismissible; goes away after 6 seconds.
+        case recoverable
+        /// Stays until dismissed or the cause is fixed.
+        case persistent
+        /// Microphone access denied; offers to open System Settings.
+        case microphone
+    }
+
+    let id = UUID()
+    let code: String
+    let message: String
+    let kind: Kind
+}
+
+enum DurationChoice: Hashable {
+    case minutes(Int)
+    /// No time limit: listen until stopped.
+    case unlimited
+    case custom
+
+    static let presets: [DurationChoice] = [
+        .minutes(30), .minutes(60), .minutes(120), .unlimited, .custom,
+    ]
+
+    /// Chip text. The custom chip shows the chosen length once selected.
+    func label(customMinutes: Int, selected: Bool) -> String {
+        switch self {
+        case let .minutes(m): Self.lengthText(m)
+        case .unlimited: "No limit"
+        case .custom: selected ? Self.lengthText(customMinutes) : "Custom"
+        }
+    }
+
+    /// "45 min", "2 hr", "1h 15m" (short enough for five chips in a row).
+    static func lengthText(_ minutes: Int) -> String {
+        let h = minutes / 60
+        let m = minutes % 60
+        if h == 0 { return "\(m) min" }
+        return m == 0 ? "\(h) hr" : "\(h)h \(m)m"
+    }
+}
+
+@MainActor
+@Observable
+final class SessionViewModel {
+    enum AuthState: Equatable {
+        case unknown
+        case signedOut
+        case signingIn
+        case signedIn(name: String?)
+    }
+
+    // Engine and account
+    private(set) var auth: AuthState = .unknown
+    private(set) var engineStatus: EngineClient.Status = .notStarted
+
+    // Session
+    private(set) var phase: SessionState = .idle
+    private(set) var endDate: Date?
+    private(set) var sessionStartDate: Date?
+    private(set) var sessionIsUnlimited = false
+    private(set) var sessionTotalSeconds = 0
+    private(set) var scoops: [Scoop] = []
+    private(set) var summary: SummaryPayload?
+    private(set) var startRequested = false
+
+    // Choices
+    var duration: DurationChoice = .minutes(30)
+    var customMinutes = 45
+    private(set) var playlists: [PlaylistItem] = []
+    var selectedPlaylistID: String? {
+        didSet { UserDefaults.standard.set(selectedPlaylistID, forKey: "selectedPlaylistID") }
+    }
+
+    // UI
+    private(set) var banners: [Banner] = []
+    var isPopoverVisible = false
+
+    @ObservationIgnored private let engine: EngineClient
+
+    init(engine: EngineClient? = nil) {
+        let engine = engine ?? EngineClient()
+        self.engine = engine
+        selectedPlaylistID = UserDefaults.standard.string(forKey: "selectedPlaylistID")
+        engine.onEvent = { [weak self] event in self?.handle(event) }
+        engine.onStatus = { [weak self] status in self?.engineStatusChanged(status) }
+        engine.onLaunch = { [weak self] in self?.engine.send(.authStatus) }
+        engine.start()
+    }
+
+    // MARK: - Derived
+
+    var isListening: Bool { phase == .listening }
+    var addedCount: Int { scoops.count }
+
+    /// Chosen session length in seconds; nil for no time limit.
+    var selectedDurationSeconds: Int? {
+        switch duration {
+        case let .minutes(m): m * 60
+        case .unlimited: nil
+        case .custom: customMinutes * 60
+        }
+    }
+
+    var selectedPlaylist: PlaylistItem? {
+        playlists.first { $0.id == selectedPlaylistID }
+    }
+
+    var canStart: Bool {
+        phase == .idle && selectedPlaylist != nil && !startRequested
+            && engineStatus == .running
+    }
+
+    /// Seconds left in the session at `date`, or the chosen duration when
+    /// idle. Nil when there is no time limit.
+    func remainingSeconds(at date: Date) -> Int? {
+        if phase == .idle { return selectedDurationSeconds }
+        guard let endDate, !sessionIsUnlimited else { return nil }
+        return max(0, Int(endDate.timeIntervalSince(date).rounded(.up)))
+    }
+
+    /// Seconds since the session started listening.
+    func elapsedSeconds(at date: Date) -> Int {
+        guard let sessionStartDate, phase != .idle else { return 0 }
+        return max(0, Int(date.timeIntervalSince(sessionStartDate)))
+    }
+
+    /// Fraction of the session left, for the progress ring. Full when there
+    /// is no time limit.
+    func remainingFraction(at date: Date) -> Double {
+        guard phase != .idle, sessionTotalSeconds > 0,
+              let remaining = remainingSeconds(at: date) else { return 1 }
+        return min(1, Double(remaining) / Double(sessionTotalSeconds))
+    }
+
+    // MARK: - Actions
+
+    func toggleListening() {
+        switch phase {
+        case .idle: start()
+        case .listening: stop()
+        case .stopping: break
+        }
+    }
+
+    func start() {
+        guard canStart, let playlist = selectedPlaylist else { return }
+        scoops = []
+        summary = nil
+        startRequested = true
+        sessionTotalSeconds = selectedDurationSeconds ?? 0
+        sessionIsUnlimited = selectedDurationSeconds == nil
+        sessionStartDate = nil
+        engine.send(.start(durationSeconds: selectedDurationSeconds, playlistID: playlist.id))
+    }
+
+    func stop() {
+        engine.send(.stop)
+    }
+
+    func signIn() {
+        auth = .signingIn
+        engine.send(.signIn)
+    }
+
+    func cancelSignIn() {
+        engine.send(.cancelSignIn)
+    }
+
+    func signOut() {
+        engine.send(.signOut)
+    }
+
+    func refreshPlaylists() {
+        engine.send(.listPlaylists)
+    }
+
+    func dismissSummary() {
+        summary = nil
+    }
+
+    func dismiss(_ banner: Banner) {
+        banners.removeAll { $0.id == banner.id }
+    }
+
+    func openMicrophoneSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func quit() {
+        NSApp.terminate(nil)
+    }
+
+    /// Called from the app delegate when the app is quitting.
+    func shutdownEngine() {
+        engine.shutdown()
+    }
+
+    // MARK: - Events
+
+    private func handle(_ event: EngineEvent) {
+        switch event {
+        case let .auth(payload):
+            if payload.signedIn {
+                auth = .signedIn(name: payload.displayName)
+                engine.send(.listPlaylists)
+                banners.removeAll { $0.code == "spotify_auth" || $0.code == "not_signed_in" }
+            } else {
+                auth = .signedOut
+                playlists = []
+            }
+
+        case let .playlists(payload):
+            playlists = payload.items
+            if selectedPlaylist == nil {
+                selectedPlaylistID = payload.items.first?.id
+            }
+
+        case let .state(payload):
+            applyState(payload)
+
+        case let .scoop(payload):
+            let scoop = Scoop(
+                title: payload.title,
+                artist: payload.artist,
+                coverURL: payload.coverURL.flatMap(URL.init(string:)),
+                spotifyURI: payload.spotifyURI
+            )
+            scoops.insert(scoop, at: 0)
+
+        case .skipped, .noMatch:
+            // Only counted in the end-of-session summary.
+            break
+
+        case let .error(payload):
+            showError(payload)
+
+        case let .summary(payload):
+            summary = payload
+
+        case .unknown:
+            break
+        }
+    }
+
+    private func applyState(_ payload: StatePayload) {
+        switch payload.state {
+        case .listening:
+            startRequested = false
+            if phase != .listening, sessionStartDate == nil {
+                sessionStartDate = Date()
+            }
+            if let remaining = payload.remainingSeconds {
+                sessionIsUnlimited = false
+                endDate = Date().addingTimeInterval(TimeInterval(remaining))
+                if phase != .listening {
+                    sessionTotalSeconds = max(sessionTotalSeconds, remaining)
+                }
+            } else {
+                sessionIsUnlimited = true
+                endDate = nil
+            }
+            banners.removeAll { $0.code == "mic_permission_denied" }
+        case .stopping:
+            break
+        case .idle:
+            startRequested = false
+            endDate = nil
+            sessionStartDate = nil
+        }
+        phase = payload.state
+    }
+
+    private func showError(_ payload: ErrorPayload) {
+        startRequested = false
+        if payload.code == "spotify_auth" || payload.code == "not_signed_in" {
+            auth = .signedOut
+        }
+        let kind: Banner.Kind
+        if payload.code == "mic_permission_denied" {
+            kind = .microphone
+        } else {
+            kind = payload.recoverable ? .recoverable : .persistent
+        }
+        let message = kind == .microphone
+            ? "Allow microphone access in System Settings, Privacy & Security, Microphone."
+            : payload.message
+        let banner = Banner(code: payload.code, message: message, kind: kind)
+        banners.removeAll { $0.code == payload.code }
+        banners.append(banner)
+        if kind == .recoverable {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                self?.dismiss(banner)
+            }
+        }
+    }
+
+    private func engineStatusChanged(_ status: EngineClient.Status) {
+        engineStatus = status
+        banners.removeAll { $0.code == "engine" }
+        switch status {
+        case .running, .notStarted:
+            break
+        case .restarting:
+            // The session, if any, ended with the old process.
+            phase = .idle
+            endDate = nil
+            startRequested = false
+            banners.append(Banner(
+                code: "engine",
+                message: "The engine stopped unexpectedly. Restarting it.",
+                kind: .persistent
+            ))
+        case .notFound:
+            banners.append(Banner(
+                code: "engine",
+                message: "Could not find the engine. Set TUNESCOOP_PYTHON to engine/.venv/bin/python.",
+                kind: .persistent
+            ))
+        case let .failedToLaunch(reason):
+            banners.append(Banner(
+                code: "engine",
+                message: "Could not start the engine: \(reason)",
+                kind: .persistent
+            ))
+        }
+    }
+}
