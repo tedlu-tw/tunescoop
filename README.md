@@ -10,7 +10,9 @@ It has two parts:
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
   and shows what it finds. It has no recognition or Spotify code of its own.
 
-Status: milestone M5. Microphone only; system audio is planned separately.
+Microphone only; system audio is planned separately.
+
+To try the packaged app, see [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Requirements
 
@@ -307,14 +309,27 @@ Done, then System Settings, Privacy & Security, Open Anyway. To sign with
 a certificate instead, set `TUNESCOOP_SIGN_IDENTITY` (the script then adds
 a secure timestamp); notarization is not scripted.
 
-To zip the app for sharing, leave out extended attributes:
+The script also writes `dist/Tunescoop.zip` and its SHA-256. It zips
+without extended attributes (`ditto -c -k --norsrc --noextattr`): with
+them, Archive Utility writes `._` files next to the bundle's symlinks when
+unzipping, and the signature no longer verifies. It unzips a copy to check
+the signature before finishing.
+
+## 11. Publish a release
+
+Releases are on GitHub, with `Tunescoop.zip` attached and
+[docs/INSTALL.md](docs/INSTALL.md) as the release notes. The version is
+`version` in `engine/pyproject.toml`.
 
 ```sh
-ditto -c -k --norsrc --noextattr --keepParent dist/Tunescoop.app Tunescoop.zip
+packaging/build_app.sh
+git tag -a v0.1.0 -m "Tunescoop 0.1.0"
+git push origin main v0.1.0
+gh release create v0.1.0 dist/Tunescoop.zip dist/Tunescoop.zip.sha256 \
+    --title "Tunescoop 0.1.0" --notes-file docs/INSTALL.md --verify-tag
 ```
 
-With them, Archive Utility writes `._` files next to the bundle's symlinks
-when unzipping, and the signature no longer verifies.
+Build from the commit you tag, so the app matches the release.
 
 ## Development
 
