@@ -73,6 +73,19 @@ out of the response.
 To sign out, run `.venv/bin/python -m tunescoop auth --sign-out`. This
 deletes the cached token.
 
+### Using your own Spotify app
+
+Development Mode allows five people per Spotify app. To get past that, a
+person can create their own Spotify app (steps 1 to 4 in section 1, which
+need Spotify Premium) and enter its Client ID in the menu bar app: click
+"Use your own Spotify app" under the sign-in button, or choose "Use Another
+Spotify App…" from the gear menu when signed in. The app keeps the ID in its
+preferences and passes it to the engine in place of the one from `.env` or
+the app's Info.plist. "Use Tunescoop's App" goes back.
+
+Each cached token records the client ID it was granted to. After switching
+apps, the old token is ignored and you sign in again.
+
 ### Where the token is stored
 
 `~/Library/Application Support/Tunescoop/spotify_token.json`, readable only
@@ -246,6 +259,10 @@ it runs on. The script:
 4. Assembles the bundle with an Info.plist that holds the bundle ID
    (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage
    text, and your Spotify client ID and redirect URI from `.env`.
+
+To build an app with no Spotify client ID in it, run
+`SPOTIFY_CLIENT_ID=none packaging/build_app.sh`. Everyone who uses that copy
+then signs in with a Spotify app of their own; the sign-in card shows how.
 
 The app runs its engine with `python -I -B`, so it ignores any Python setup
 on the Mac and never writes into its own bundle. In the packaged app,
