@@ -11,6 +11,22 @@ class AudioSource(Protocol):
         ...
 
 
+class StreamingAudioSource(Protocol):
+    """Keeps recording into a rolling buffer so clips can overlap."""
+
+    def start(self) -> None: ...
+
+    def stop(self) -> None: ...
+
+    def buffered_seconds(self) -> float:
+        """Seconds of audio available, up to the buffer size."""
+        ...
+
+    def latest_clip(self, seconds: float) -> bytes:
+        """Return the most recent `seconds` of audio as a WAV file."""
+        ...
+
+
 class AudioError(RuntimeError):
     """Recording failed. `code` is a short machine-readable reason."""
 

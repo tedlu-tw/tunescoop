@@ -10,8 +10,9 @@ It has two parts:
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
   and shows what it finds. (Not built yet.)
 
-Status: milestone M3 (Spotify sign-in, playlist listing, microphone capture,
-song recognition, Spotify matching and adding).
+Status: milestone M4. The engine works from the command line: it listens for
+a set time and adds the songs it hears to a playlist. The menu bar app is not
+built yet.
 
 ## Requirements
 
@@ -134,6 +135,42 @@ remix, live, and so on) unless Shazam's title says so. If the ISRC is the
 same, either the title or the artist matching is enough. A song is skipped if
 the playlist already has the same Spotify track or the same ISRC.
 
+## 8. Run a listening session
+
+```sh
+.venv/bin/python -m tunescoop run --minutes 30 --playlist <id>
+```
+
+The engine listens through the microphone, identifies songs, and adds each
+new one to the playlist. It stops when the time is up, or after the current
+clip when you press Ctrl-C (press it twice to quit at once).
+
+Each line shows what happened: `added`, `skipped` (already in the playlist,
+already added this session, or not found on Spotify), `no match` (Shazam did
+not recognize the audio), or `error`. Hearing the same song again within 3
+minutes is not reported, because a song is recognized again on every clip
+while it plays.
+
+Options: `--clip-seconds` (default 10), `--interval-seconds` (time between
+clip starts, default 20), `--dedupe-window` (default 180).
+
+Why 20 seconds: Shazam accepted about 3 recognitions per minute when this
+was measured. Shorter intervals get many requests refused, which the engine
+reports as `rate_limited` errors and answers by waiting longer.
+
+After a recognition or Spotify error the engine waits longer before the next
+clip, doubling up to 60 seconds, and keeps going. It stops on errors it
+cannot recover from: microphone access denied, Spotify sign-in expired, or
+the playlist no longer exists or cannot be changed.
+
+### Session logs
+
+Each session writes one CSV and one JSONL file to
+`~/Library/Application Support/Tunescoop/logs/`. Every clip is one row with
+its outcome: `added`, `skipped_duplicate`, `skipped_no_spotify_match`,
+`no_match`, `repeat`, or `error`. The JSONL file also records the session
+settings at the start and the totals at the end.
+
 ## Development
 
 From `engine/`:
@@ -158,7 +195,8 @@ one per milestone:
 ## Known limits
 
 - Song recognition uses ShazamIO, an unofficial client for Shazam's API. It
-  can break or be rate limited without notice.
+  can break or be rate limited without notice. Measured in December 2026,
+  Shazam allowed about 3 recognitions per minute.
 - Spotify Development Mode needs a Premium owner and allows five users (see
   above).
 - When Shazam gives no ISRC and writes the artist in a different script than

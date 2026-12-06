@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import threading
+import time
 import wave
 from collections.abc import Callable
 
@@ -112,6 +113,17 @@ def encode_wav(samples: np.ndarray, samplerate: int) -> bytes:
     return buf.getvalue()
 
 
+def check_not_silent(samples: np.ndarray) -> None:
+    """Raise MicrophonePermissionError if every sample is exactly zero.
+
+    A working microphone always has some noise. Exact zeros mean macOS is
+    withholding audio, usually because access is denied or the permission
+    prompt is still open.
+    """
+    if not np.any(samples):
+        raise MicrophonePermissionError(f"The microphone returned only silence. {PERMISSION_FIX}")
+
+
 class MicrophoneSource:
     """Records clips from an input device (the system default if `device` is None)."""
 
@@ -145,14 +157,123 @@ class MicrophoneSource:
         if overflowed:
             log.warning("Input overflow while recording; some samples were dropped")
         samples = np.asarray(data, dtype=np.int16).reshape(-1)
-        if not np.any(samples):
-            # A working microphone always has some noise. Exact zeros mean macOS
-            # is withholding audio, usually because access is denied or the
-            # permission prompt is still open.
-            raise MicrophonePermissionError(
-                f"The microphone returned only silence. {PERMISSION_FIX}"
-            )
+        check_not_silent(samples)
         return samples
 
     def record_clip(self, seconds: float) -> bytes:
         return encode_wav(self.record_samples(seconds), self.samplerate)
+
+
+class MicrophoneStream:
+    """Records continuously into a rolling buffer; clips are cut from its end.
+
+    A session takes clips on a schedule from one open input stream. Clips
+    may overlap if the interval is shorter than the clip length.
+    """
+
+    # If the audio callback has not run for this long, the device has stopped
+    # delivering audio (for example, it was unplugged).
+    STALL_SECONDS = 2.0
+
+    def __init__(self, device: int | str | None = None, buffer_seconds: float = 30.0) -> None:
+        self.device = device
+        self.buffer_seconds = buffer_seconds
+        self.samplerate = 0
+        self._lock = threading.Lock()
+        self._buf = np.zeros(0, dtype=np.int16)
+        self._write = 0
+        self._filled = 0
+        self._last_callback = 0.0
+        self._overflows = 0
+        self._stream: sd.InputStream | None = None
+
+    def start(self) -> None:
+        if self._stream is not None:
+            return
+        ensure_permission()
+        self.samplerate = choose_samplerate(self.device)
+        with self._lock:
+            self._buf = np.zeros(int(self.buffer_seconds * self.samplerate), dtype=np.int16)
+            self._write = 0
+            self._filled = 0
+            self._last_callback = time.monotonic()
+        try:
+            stream = sd.InputStream(
+                device=self.device,
+                channels=1,
+                samplerate=self.samplerate,
+                dtype="int16",
+                callback=self._callback,
+            )
+            stream.start()
+        except sd.PortAudioError as exc:
+            raise AudioError(f"Could not open the microphone: {exc}") from exc
+        self._stream = stream
+
+    def stop(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is None:
+            return
+        try:
+            stream.stop()
+            stream.close()
+        except sd.PortAudioError as exc:
+            log.warning("Error closing the microphone stream: %s", exc)
+        if self._overflows:
+            log.warning("Input overflowed %d times; some audio was dropped", self._overflows)
+
+    def __enter__(self) -> MicrophoneStream:
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    def _callback(
+        self, indata: np.ndarray, frames: int, time_info: object, status: sd.CallbackFlags
+    ) -> None:
+        if status.input_overflow:
+            self._overflows += 1
+        self._append(indata[:, 0])
+
+    def _append(self, samples: np.ndarray) -> None:
+        with self._lock:
+            self._last_callback = time.monotonic()
+            size = len(self._buf)
+            if size == 0:
+                return
+            samples = samples[-size:]
+            n = len(samples)
+            end = self._write + n
+            if end <= size:
+                self._buf[self._write : end] = samples
+            else:
+                first = size - self._write
+                self._buf[self._write :] = samples[:first]
+                self._buf[: n - first] = samples[first:]
+            self._write = end % size
+            self._filled = min(size, self._filled + n)
+
+    def buffered_seconds(self) -> float:
+        with self._lock:
+            return self._filled / self.samplerate if self.samplerate else 0.0
+
+    def latest_samples(self, seconds: float) -> np.ndarray:
+        if self._stream is None:
+            raise AudioError("The microphone stream is not running.")
+        with self._lock:
+            if time.monotonic() - self._last_callback > self.STALL_SECONDS:
+                raise AudioError("The microphone stopped delivering audio.")
+            n = min(int(round(seconds * self.samplerate)), self._filled)
+            start = (self._write - n) % len(self._buf)
+            if start + n <= len(self._buf):
+                out = self._buf[start : start + n].copy()
+            else:
+                out = np.concatenate((self._buf[start:], self._buf[: (start + n) - len(self._buf)]))
+        if n == 0:
+            raise AudioError("No audio has been recorded yet.")
+        check_not_silent(out)
+        return out
+
+    def latest_clip(self, seconds: float) -> bytes:
+        return encode_wav(self.latest_samples(seconds), self.samplerate)
