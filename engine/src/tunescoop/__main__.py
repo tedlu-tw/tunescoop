@@ -65,11 +65,16 @@ class _ConsolePrinter:
 
     def __init__(self) -> None:
         self._last_minute: int | None = None
+        self._said_unlimited = False
 
     def __call__(self, event: Event) -> None:
         stamp = time.strftime("%H:%M:%S")
         if isinstance(event, StateEvent):
-            if event.state == "listening" and event.remaining_seconds is not None:
+            if event.state == "listening" and event.remaining_seconds is None:
+                if not self._said_unlimited:
+                    self._said_unlimited = True
+                    print(f"[{stamp}] listening, no time limit (Ctrl-C to stop)")
+            elif event.state == "listening" and event.remaining_seconds is not None:
                 minute = event.remaining_seconds // 60
                 if minute != self._last_minute:
                     self._last_minute = minute
@@ -126,10 +131,16 @@ async def _run_session(cfg: SessionConfig) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from tunescoop.ipc.server import serve_stdio
+
+    return asyncio.run(serve_stdio())
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     defaults = config.SessionSettings()
     cfg = SessionConfig(
-        duration_seconds=args.minutes * 60,
+        duration_seconds=None if args.minutes is None else args.minutes * 60,
         playlist_id=args.playlist,
         clip_seconds=args.clip_seconds or defaults.clip_seconds,
         interval_seconds=args.interval_seconds or defaults.interval_seconds,
@@ -154,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pl.set_defaults(func=_cmd_playlists)
 
     p_run = sub.add_parser("run", help="listen and add songs to a playlist")
-    p_run.add_argument("--minutes", type=float, required=True, help="how long to listen")
+    p_run.add_argument("--minutes", type=float, help="how long to listen (default: until Ctrl-C)")
     p_run.add_argument("--playlist", required=True, help="playlist ID (see `playlists`)")
     p_run.add_argument("--clip-seconds", type=float, help="length of each clip (default 10)")
     p_run.add_argument(
@@ -164,6 +175,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--dedupe-window", type=float, help="seconds to ignore a repeated song (default 180)"
     )
     p_run.set_defaults(func=_cmd_run)
+
+    p_serve = sub.add_parser(
+        "serve", help="JSON-lines server on stdin/stdout, used by the menu bar app"
+    )
+    p_serve.set_defaults(func=_cmd_serve)
     return parser
 
 
@@ -178,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         return int(args.func(args))
-    except (config.ConfigError, auth.NotSignedInError) as exc:
+    except (config.ConfigError, auth.NotSignedInError, auth.SignInError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
