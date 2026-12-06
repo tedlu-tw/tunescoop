@@ -283,8 +283,35 @@ Tunescoop asks for microphone access itself, so the macOS prompt names
 Tunescoop. PyObjC is left out of the bundled engine: the app handles the
 permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
 
-The app is about 230 MB, about 92 MB zipped. Signing for other Macs is not
-set up yet.
+The app is about 230 MB, about 81 MB zipped.
+
+### Signing
+
+The script signs from the inside out with the hardened runtime: every
+library and extension module, then each engine's Python, then the app.
+Entitlements are in `packaging/entitlements/`:
+
+- Both the app and the Python get `com.apple.security.device.audio-input`,
+  which the hardened runtime requires for the microphone.
+- The Python also gets `com.apple.security.cs.disable-library-validation`.
+  Ad-hoc signatures have no Team ID, and without this entitlement the
+  hardened runtime refuses to load the engine's modules ("different Team
+  IDs").
+
+Signing is ad-hoc (`-`) by default. Gatekeeper rejects ad-hoc apps that
+were downloaded, so each tester approves Tunescoop once: open it, click
+Done, then System Settings, Privacy & Security, Open Anyway. To sign with
+a certificate instead, set `TUNESCOOP_SIGN_IDENTITY` (the script then adds
+a secure timestamp); notarization is not scripted.
+
+To zip the app for sharing, leave out extended attributes:
+
+```sh
+ditto -c -k --norsrc --noextattr --keepParent dist/Tunescoop.app Tunescoop.zip
+```
+
+With them, Archive Utility writes `._` files next to the bundle's symlinks
+when unzipping, and the signature no longer verifies.
 
 ## Development
 
