@@ -6,6 +6,7 @@ from spotipy.exceptions import SpotifyException
 from tunescoop.audio.base import AudioError, MicrophonePermissionError
 from tunescoop.ipc.protocol import (
     ErrorEvent,
+    FoundEvent,
     NoMatchEvent,
     ScoopEvent,
     SkippedEvent,
@@ -99,14 +100,16 @@ class FakeTarget:
         return AddResult(True, "added")
 
 
-def run_session(script, duration=5.0, source=None, target=None, **cfg):
+def run_session(script, duration=5.0, source=None, target=None, list_only=False, **cfg):
     events = []
     recognizer = ScriptedRecognizer(script)
     runner = SessionRunner(
-        SessionConfig(duration_seconds=duration, playlist_id="pl", **{**FAST, **cfg}),
+        SessionConfig(
+            duration_seconds=duration, playlist_id=None if list_only else "pl", **{**FAST, **cfg}
+        ),
         source=source or FakeSource(),
         recognizer=recognizer,
-        target=target or FakeTarget(),
+        target=None if list_only else (target or FakeTarget()),
         emit=events.append,
     )
     recognizer.runner = runner
@@ -218,3 +221,21 @@ def test_no_time_limit_runs_until_stopped():
     assert listening and all(e.remaining_seconds is None for e in listening)
     assert (summary.added, summary.no_match) == (1, 2)
     assert events[-1] == StateEvent("idle", None)
+
+
+def test_list_only_reports_each_song_once_without_spotify():
+    a, b = track("A"), track("B")
+    events, summary = run_session([a, a, None, b, a], list_only=True)
+    assert [e.title for e in of(events, FoundEvent)] == ["A", "B"]
+    assert of(events, ScoopEvent) == []
+    assert (summary.found, summary.added, summary.no_match) == (2, 0, 1)
+    assert events[-1] == StateEvent("idle", None)
+
+
+def test_list_only_song_heard_again_after_window_is_skipped():
+    a = track("A")
+    events, summary = run_session(
+        [a, None, None, None, None, a], list_only=True, dedupe_window_seconds=0.05
+    )
+    assert [e.reason for e in of(events, SkippedEvent)] == ["duplicate"]
+    assert (summary.found, summary.skipped) == (1, 1)

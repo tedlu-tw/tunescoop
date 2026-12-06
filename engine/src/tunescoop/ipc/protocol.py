@@ -59,6 +59,17 @@ class ScoopEvent:
 
 
 @dataclass(frozen=True)
+class FoundEvent:
+    """A song identified in a session without a playlist (list only)."""
+
+    type: ClassVar[str] = "found"
+    title: str
+    artist: str
+    cover_url: str | None
+    at: str
+
+
+@dataclass(frozen=True)
 class SkippedEvent:
     type: ClassVar[str] = "skipped"
     title: str
@@ -82,11 +93,14 @@ class ErrorEvent:
 
 @dataclass(frozen=True)
 class SummaryEvent:
+    """`found` counts songs listed in a session without a playlist."""
+
     type: ClassVar[str] = "summary"
     added: int
     skipped: int
     no_match: int
     duration_seconds: int
+    found: int = 0
 
 
 Event = (
@@ -94,6 +108,7 @@ Event = (
     | PlaylistsEvent
     | StateEvent
     | ScoopEvent
+    | FoundEvent
     | SkippedEvent
     | NoMatchEvent
     | ErrorEvent
@@ -147,11 +162,12 @@ class ListPlaylistsCommand:
 
 @dataclass(frozen=True)
 class StartCommand:
-    """`duration_seconds` null means no time limit (run until `stop`)."""
+    """`duration_seconds` null means no time limit (run until `stop`).
+    `playlist_id` null means list the songs without Spotify."""
 
     type: ClassVar[str] = "start"
     duration_seconds: int | None
-    playlist_id: str
+    playlist_id: str | None
     source: Literal["mic"] = "mic"
 
 
@@ -198,15 +214,18 @@ def parse_command(line: str) -> Command:
         # field must not silently start an endless session.
         if "duration_seconds" not in data:
             raise ProtocolError("start needs duration_seconds (an integer, or null for no limit).")
+        # Same for playlist_id: null means list only, not "forgot to send".
+        if "playlist_id" not in data:
+            raise ProtocolError("start needs playlist_id (a string, or null to list only).")
         duration = data["duration_seconds"]
-        playlist_id = data.get("playlist_id")
+        playlist_id = data["playlist_id"]
         source = data.get("source", "mic")
         if duration is not None and (
             not isinstance(duration, int) or isinstance(duration, bool) or duration <= 0
         ):
             raise ProtocolError("start needs a positive integer duration_seconds, or null.")
-        if not isinstance(playlist_id, str) or not playlist_id:
-            raise ProtocolError("start needs a playlist_id.")
+        if playlist_id is not None and (not isinstance(playlist_id, str) or not playlist_id):
+            raise ProtocolError("start needs a playlist_id string, or null.")
         if source != "mic":
             raise ProtocolError(f"Unsupported source {source!r}; only 'mic' is available.")
         return StartCommand(duration_seconds=duration, playlist_id=playlist_id, source="mic")

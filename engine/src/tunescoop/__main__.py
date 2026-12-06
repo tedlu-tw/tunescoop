@@ -14,6 +14,7 @@ from tunescoop.audio.mic import MicrophoneStream
 from tunescoop.ipc.protocol import (
     ErrorEvent,
     Event,
+    FoundEvent,
     NoMatchEvent,
     ScoopEvent,
     SkippedEvent,
@@ -83,6 +84,8 @@ class _ConsolePrinter:
                 print(f"[{stamp}] stopping")
         elif isinstance(event, ScoopEvent):
             print(f"[{stamp}] added      {event.title} - {event.artist}")
+        elif isinstance(event, FoundEvent):
+            print(f"[{stamp}] found      {event.title} - {event.artist}")
         elif isinstance(event, SkippedEvent):
             reason = event.reason.replace("_", " ")
             print(f"[{stamp}] skipped    {event.title} - {event.artist} ({reason})")
@@ -92,22 +95,23 @@ class _ConsolePrinter:
             tail = "will retry" if event.recoverable else "stopping"
             print(f"[{stamp}] error      {event.code}: {event.message} ({tail})")
         elif isinstance(event, SummaryEvent):
+            first = f"Found {event.found}" if event.found else f"Added {event.added}"
             print(
-                f"Added {event.added} · Skipped {event.skipped} · No match {event.no_match}"
+                f"{first} · Skipped {event.skipped} · No match {event.no_match}"
                 f" · {_clock_text(event.duration_seconds)}"
             )
         sys.stdout.flush()
 
 
 async def _run_session(cfg: SessionConfig) -> int:
-    sp = auth.get_client()
+    sp = auth.get_client() if cfg.playlist_id else None
     session_log = SessionLog()
     recognizer = ShazamioRecognizer()
     runner = SessionRunner(
         cfg,
         source=MicrophoneStream(),
         recognizer=recognizer,
-        target=SpotifyTarget(sp, cfg.playlist_id),
+        target=SpotifyTarget(sp, cfg.playlist_id) if sp and cfg.playlist_id else None,
         emit=_ConsolePrinter(),
         session_log=session_log,
     )
@@ -164,9 +168,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_pl.set_defaults(func=_cmd_playlists)
 
-    p_run = sub.add_parser("run", help="listen and add songs to a playlist")
+    p_run = sub.add_parser(
+        "run", help="listen and add songs to a playlist, or only list them without --playlist"
+    )
     p_run.add_argument("--minutes", type=float, help="how long to listen (default: until Ctrl-C)")
-    p_run.add_argument("--playlist", required=True, help="playlist ID (see `playlists`)")
+    p_run.add_argument(
+        "--playlist", help="playlist ID (see `playlists`); leave out to list songs without Spotify"
+    )
     p_run.add_argument("--clip-seconds", type=float, help="length of each clip (default 10)")
     p_run.add_argument(
         "--interval-seconds", type=float, help="time between clip starts (default 20)"
