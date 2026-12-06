@@ -7,7 +7,10 @@ struct Scoop: Identifiable, Equatable {
     let title: String
     let artist: String
     let coverURL: URL?
-    let spotifyURI: String
+    /// The track added to the playlist; nil for a song only listed.
+    let spotifyURI: String?
+
+    var wasAdded: Bool { spotifyURI != nil }
 }
 
 struct Banner: Identifiable, Equatable {
@@ -77,6 +80,8 @@ final class SessionViewModel {
     private(set) var scoops: [Scoop] = []
     private(set) var summary: SummaryPayload?
     private(set) var startRequested = false
+    /// The current or last session lists songs without adding them.
+    private(set) var sessionIsListOnly = false
 
     // Choices
     var duration: DurationChoice = .minutes(30)
@@ -84,6 +89,11 @@ final class SessionViewModel {
     private(set) var playlists: [PlaylistItem] = []
     var selectedPlaylistID: String? {
         didSet { UserDefaults.standard.set(selectedPlaylistID, forKey: "selectedPlaylistID") }
+    }
+
+    /// Listen and list songs without signing in to Spotify.
+    private(set) var listOnly = UserDefaults.standard.bool(forKey: "listOnly") {
+        didSet { UserDefaults.standard.set(listOnly, forKey: "listOnly") }
     }
 
     // Spotify app
@@ -115,6 +125,14 @@ final class SessionViewModel {
     var isListening: Bool { phase == .listening }
     var addedCount: Int { scoops.count }
 
+    var isSignedIn: Bool {
+        if case .signedIn = auth { return true }
+        return false
+    }
+
+    /// Sessions list songs instead of adding them: chosen, and not signed in.
+    var isListOnlyMode: Bool { listOnly && !isSignedIn }
+
     /// Chosen session length in seconds; nil for no time limit.
     var selectedDurationSeconds: Int? {
         switch duration {
@@ -129,8 +147,8 @@ final class SessionViewModel {
     }
 
     var canStart: Bool {
-        phase == .idle && selectedPlaylist != nil && !startRequested
-            && engineStatus == .running
+        phase == .idle && !startRequested && engineStatus == .running
+            && (isListOnlyMode || (isSignedIn && selectedPlaylist != nil))
     }
 
     /// Seconds left in the session at `date`, or the chosen duration when
@@ -166,7 +184,9 @@ final class SessionViewModel {
     }
 
     func start() {
-        guard canStart, let playlist = selectedPlaylist else { return }
+        guard canStart else { return }
+        let playlistID = isListOnlyMode ? nil : selectedPlaylist?.id
+        sessionIsListOnly = playlistID == nil
         scoops = []
         summary = nil
         startRequested = true
@@ -186,7 +206,7 @@ final class SessionViewModel {
                 ))
                 return
             }
-            self.engine.send(.start(durationSeconds: duration, playlistID: playlist.id))
+            self.engine.send(.start(durationSeconds: duration, playlistID: playlistID))
         }
     }
 
@@ -205,6 +225,41 @@ final class SessionViewModel {
 
     func signOut() {
         engine.send(.signOut)
+    }
+
+    /// Listen without Spotify: songs are listed in the popover only.
+    func useListOnly() {
+        showsSpotifyAppSetup = false
+        listOnly = true
+    }
+
+    /// Leave list-only mode and sign in to Spotify.
+    func signInFromListOnly() {
+        listOnly = false
+        if !spotifyAppMissing { signIn() }
+    }
+
+    /// Open the song in Spotify: a search for its title and artist, since
+    /// Shazam does not give the Spotify track. Uses the Spotify app when it
+    /// is installed, otherwise the web player.
+    func openInSpotify(_ scoop: Scoop) {
+        let unreserved = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
+        )
+        guard let query = "\(scoop.title) \(scoop.artist)"
+            .addingPercentEncoding(withAllowedCharacters: unreserved),
+            let appURL = URL(string: "spotify:search:\(query)"),
+            let webURL = URL(string: "https://open.spotify.com/search/\(query)")
+        else { return }
+        let workspace = NSWorkspace.shared
+        workspace.open(workspace.urlForApplication(toOpen: appURL) != nil ? appURL : webURL)
+    }
+
+    /// Copy this session's songs, oldest first, one "Title – Artist" per line.
+    func copySongList() {
+        let text = scoops.reversed().map { "\($0.title) – \($0.artist)" }.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text + "\n", forType: .string)
     }
 
     /// Sign out and show the steps for switching to another Spotify app.
@@ -273,6 +328,7 @@ final class SessionViewModel {
         case let .auth(payload):
             if payload.signedIn {
                 auth = .signedIn(name: payload.displayName)
+                listOnly = false
                 spotifyAppMissing = false
                 showsSpotifyAppSetup = false
                 engine.send(.listPlaylists)
@@ -299,6 +355,14 @@ final class SessionViewModel {
                 spotifyURI: payload.spotifyURI
             )
             scoops.insert(scoop, at: 0)
+
+        case let .found(payload):
+            scoops.insert(Scoop(
+                title: payload.title,
+                artist: payload.artist,
+                coverURL: payload.coverURL.flatMap(URL.init(string:)),
+                spotifyURI: nil
+            ), at: 0)
 
         case .skipped, .noMatch:
             // Only counted in the end-of-session summary.

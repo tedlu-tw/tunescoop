@@ -66,6 +66,11 @@ struct SpotifyAppSetup: View {
             }
 
             HStack(spacing: Theme.Spacing.s) {
+                if model.spotifyAppMissing {
+                    Button("Listen without Spotify", action: model.useListOnly)
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
                 if model.ownClientID != nil {
                     Button("Use Tunescoop's App", action: model.useBuiltInSpotifyApp)
                         .buttonStyle(.borderless)

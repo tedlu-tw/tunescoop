@@ -53,7 +53,7 @@ struct MenuBarLabel: View {
         .accessibilityLabel("Tunescoop")
         .accessibilityValue(
             model.isListening
-                ? "Listening, \(model.addedCount) songs added"
+                ? "Listening, \(model.addedCount) songs \(model.sessionIsListOnly ? "found" : "added")"
                 : "Idle"
         )
     }
