@@ -33,7 +33,9 @@ def parse_response(response: dict[str, Any]) -> Track | None:
     Observed shape (ShazamIO 0.9.0, December 2026): a match has a non-empty
     `matches` list and a `track` object with `key` (a string), `title`,
     `subtitle` (the artist), `isrc`, and `images.coverarthq` /
-    `images.coverart`. No match gives an empty `matches` list and no `track`.
+    `images.coverart`. `hub.actions` has an entry with type `applemusicplay`
+    whose `id` is the Apple Music track ID. No match gives an empty
+    `matches` list and no `track`.
     """
     track = response.get("track")
     if not response.get("matches") or not isinstance(track, dict):
@@ -67,7 +69,19 @@ def parse_response(response: dict[str, Any]) -> Track | None:
         isrc=isrc.upper() if isrc else None,
         shazam_key=key,
         cover_url=cover,
+        apple_music_id=_apple_music_id(track),
     )
+
+
+def _apple_music_id(track: dict[str, Any]) -> str | None:
+    hub = track.get("hub")
+    actions = hub.get("actions") if isinstance(hub, dict) else None
+    for action in actions if isinstance(actions, list) else []:
+        if isinstance(action, dict) and action.get("type") == "applemusicplay":
+            value = _str_or_none(action.get("id"))
+            if value and value.isdigit():
+                return value
+    return None
 
 
 class ShazamioRecognizer:

@@ -7,7 +7,17 @@ Search order:
 
 Every candidate must roughly match the recognized title and artist, and must
 not be a different version (instrumental, remix, live, ...) unless the
-recognized title says so. Otherwise the result is "no match".
+recognized title says so.
+
+When none passes and Shazam gave an Apple Music track ID, names spelled in
+another script get a second chance (Shazam may say 田馥甄 where Spotify says
+Hebe Tien). Apple's lookup gives the song's length and its names as other
+countries' stores spell them (see recognition/apple.py). A candidate is then
+accepted if its length is within LENGTH_TOLERANCE_MS of Apple's and either:
+- its title matches and Spotify's own artist-filtered search returned it,
+  so Spotify links the two artist names; or
+- it matches the title and artist as another Apple store spells them.
+Otherwise the result is "no match".
 """
 
 from __future__ import annotations
@@ -15,12 +25,14 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
 import spotipy
 
+from tunescoop.recognition import apple
 from tunescoop.recognition.models import Track
 
 log = logging.getLogger(__name__)
@@ -29,6 +41,9 @@ log = logging.getLogger(__name__)
 SEARCH_LIMIT = 10
 TITLE_THRESHOLD = 0.8
 ARTIST_THRESHOLD = 0.8
+# The same recording on two services differs by milliseconds; releases of
+# one song (single, album, remaster) by up to a few seconds.
+LENGTH_TOLERANCE_MS = 3000
 
 VERSION_TAGS = (
     "instrumental",
@@ -62,6 +77,7 @@ class Candidate:
     name: str
     artists: tuple[str, ...]
     isrc: str | None
+    duration_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -131,8 +147,13 @@ def parse_candidate(item: dict[str, Any]) -> Candidate | None:
         return None
     artists = tuple(str(a.get("name")) for a in item.get("artists") or [] if a.get("name"))
     isrc = (item.get("external_ids") or {}).get("isrc")
+    duration = item.get("duration_ms")
     return Candidate(
-        uri=str(uri), name=str(name), artists=artists, isrc=isrc.upper() if isrc else None
+        uri=str(uri),
+        name=str(name),
+        artists=artists,
+        isrc=isrc.upper() if isrc else None,
+        duration_ms=duration if isinstance(duration, int) else None,
     )
 
 
@@ -187,7 +208,80 @@ def _best(track: Track, candidates: list[Candidate]) -> tuple[Candidate | None, 
     return best[1], ""
 
 
-def find_track(sp: spotipy.Spotify, track: Track) -> MatchResult:
+def _only_artist_differs(track: Track, cand: Candidate) -> bool:
+    """Title matches and it is the same version; only the artist's name differs."""
+    _, rejection = judge(track, cand)
+    if not (rejection and rejection.startswith("artist differs")):
+        return False
+    # judge() stops at the artist, before looking at the version.
+    return not (version_tags(cand.name) - version_tags(track.title))
+
+
+def _closest_length(cands: list[Candidate], length_ms: int) -> tuple[Candidate, int] | None:
+    """The candidate nearest `length_ms`, if within the tolerance."""
+    timed = [(abs(c.duration_ms - length_ms), c) for c in cands if c.duration_ms is not None]
+    timed = [(d, c) for d, c in timed if d <= LENGTH_TOLERANCE_MS]
+    if not timed:
+        return None
+    delta, cand = min(timed, key=lambda dc: dc[0])
+    return cand, delta
+
+
+def _with_apple_names(
+    sp: spotipy.Spotify,
+    track: Track,
+    linked: list[Candidate],
+    apple_lookup: Callable[[str], list[apple.AppleTrack]],
+) -> MatchResult | None:
+    """Second chance for names spelled in another script (see module docs)."""
+    assert track.apple_music_id
+    versions = apple_lookup(track.apple_music_id)
+    if not versions:
+        log.debug("Apple lookup found nothing for %s", track.apple_music_id)
+        return None
+    length = versions[0].duration_ms
+
+    found = _closest_length(linked, length)
+    if found:
+        cand, delta = found
+        return MatchResult(
+            candidate=cand,
+            reason=f"title matches, Spotify links the artist, length within {delta / 1000:.1f} s",
+        )
+
+    for version in versions:
+        if (normalize(version.title), normalize(version.artist)) == (
+            normalize(track.title),
+            normalize(track.artist),
+        ):
+            continue
+        alias = Track(version.title, version.artist, track.isrc, track.shazam_key, None)
+        artists = split_artists(version.artist)
+        primary = artists[0] if artists else version.artist
+        query = f'track:"{_quote(version.title)}" artist:"{_quote(primary)}"'
+        candidates = _search(sp, query)
+        acceptable = [
+            c for c in candidates if judge(alias, c)[1] is None or _only_artist_differs(alias, c)
+        ]
+        found = _closest_length(acceptable, length)
+        if found:
+            cand, delta = found
+            return MatchResult(
+                candidate=cand,
+                reason=(
+                    f"matches {version.title!r} by {version.artist} as Apple Music names it,"
+                    f" length within {delta / 1000:.1f} s"
+                ),
+                query=query,
+            )
+    return None
+
+
+def find_track(
+    sp: spotipy.Spotify,
+    track: Track,
+    apple_lookup: Callable[[str], list[apple.AppleTrack]] = apple.lookup,
+) -> MatchResult:
     """Search Spotify for `track` and return the best acceptable candidate."""
     title = core_title(track.title)
     artists = split_artists(track.artist)
@@ -202,9 +296,14 @@ def find_track(sp: spotipy.Spotify, track: Track) -> MatchResult:
     attempts.append((f"{_quote(title)} {_quote(primary_artist)}", "text"))
 
     last_reason = "no results"
+    # Title matches but the artist's name does not, from a search where
+    # Spotify itself matched the artist filter.
+    linked: list[Candidate] = []
     for query, how in attempts:
         candidates = _search(sp, query)
         log.debug("Query %r returned %d candidates", query, len(candidates))
+        if how == "title_artist":
+            linked = [c for c in candidates if _only_artist_differs(track, c)]
         cand, why_not = _best(track, candidates)
         if cand is not None:
             if how == "isrc":
@@ -217,4 +316,8 @@ def find_track(sp: spotipy.Spotify, track: Track) -> MatchResult:
         if why_not != "no results" or last_reason == "no results":
             # Keep a real rejection over a later empty search.
             last_reason = f"{how}: {why_not}"
+    if track.apple_music_id:
+        second = _with_apple_names(sp, track, linked, apple_lookup)
+        if second is not None:
+            return second
     return MatchResult(candidate=None, reason=f"no acceptable match ({last_reason})")
