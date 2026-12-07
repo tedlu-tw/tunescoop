@@ -178,7 +178,8 @@ This produces `dist/Tunescoop.app`: one app for Apple silicon and Intel Macs (ma
 1. Downloads Python 3.13 for both architectures (python-build-standalone, pinned and checked against SHA-256 sums) into `packaging/.cache/`.
 2. Installs the engine and its dependencies into each, from prebuilt wheels only, and precompiles them. It runs the Intel Python under Rosetta, so building on an Apple silicon Mac needs Rosetta installed.
 3. Builds the Swift app for both architectures and merges them.
-4. Assembles the bundle with an Info.plist that holds the bundle ID (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage text, and the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default `http://127.0.0.1:8888/callback`).
+4. Draws the app icon with `packaging/icon/draw_icon.swift` and turns it into `AppIcon.icns`. The icon is drawn in code, so no image files are kept in the repo; edit the script to change it.
+5. Assembles the bundle with an Info.plist that holds the bundle ID (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage text, and the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default `http://127.0.0.1:8888/callback`).
 
 The app holds no Spotify client ID, and the script does not read `.env`. Each person, you included, enters the Client ID of their own Spotify app in the app. The packaged app also ignores any client ID or `.env` file in the environment it is started from.
 

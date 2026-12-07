@@ -9,6 +9,7 @@ app = defines["app"]  # noqa: F821 (dmgbuild provides `defines`)
 app_name = os.path.basename(app)
 
 files = [app]
+icon = defines["icon"]  # noqa: F821 (the volume icon)
 symlinks = {"Applications": "/Applications"}
 
 format = "ULFO"

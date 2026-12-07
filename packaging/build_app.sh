@@ -170,6 +170,8 @@ write_info_plist() {
     <string>$APP_NAME</string>
     <key>CFBundleExecutable</key>
     <string>$APP_NAME</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -194,12 +196,28 @@ PLIST
     plutil -lint "$APP/Contents/Info.plist" >/dev/null
 }
 
+# The app icon, drawn by packaging/icon/draw_icon.swift, in every size
+# macOS uses.
+make_icon() {
+    local set="$BUILD/AppIcon.iconset" png="$BUILD/AppIcon-1024.png" size
+    log "Drawing the app icon"
+    rm -rf "$set"
+    mkdir -p "$set"
+    swift "$ROOT/packaging/icon/draw_icon.swift" "$png"
+    for size in 16 32 128 256 512; do
+        sips -z "$size" "$size" "$png" --out "$set/icon_${size}x${size}.png" >/dev/null
+        sips -z $((size * 2)) $((size * 2)) "$png" --out "$set/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns -o "$BUILD/AppIcon.icns" "$set"
+}
+
 assemble() {
     log "Assembling $APP"
     rm -rf "$APP"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/engine"
     cp "$BUILD/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
     cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
+    cp "$BUILD/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
     for arch in $ARCHS; do
         mkdir -p "$APP/Contents/Resources/engine/$arch"
         ditto "$BUILD/engine-$arch/python" "$APP/Contents/Resources/engine/$arch/python"
@@ -261,7 +279,7 @@ make_dmg() {
     py="$(dmgbuild_python)"
     log "Making the disk image"
     rm -f "$dmg" "$dmg.sha256" "$DIST/$APP_NAME.zip" "$DIST/$APP_NAME.zip.sha256"
-    "$py" -I -m dmgbuild -s "$ROOT/packaging/dmg_settings.py" -D app="$APP" \
+    "$py" -I -m dmgbuild -s "$ROOT/packaging/dmg_settings.py" -D app="$APP" -D icon="$BUILD/AppIcon.icns" \
         "$APP_NAME" "$dmg" >/dev/null || fail "dmgbuild failed"
 
     rm -rf "$check"
@@ -292,6 +310,7 @@ main() {
         build_engine "$arch"
     done
     build_swift
+    make_icon
     assemble
     sign_app
     make_dmg
