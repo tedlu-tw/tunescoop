@@ -48,6 +48,7 @@ struct PopoverView: View {
         .animation(stateAnimation, value: model.summary)
         .animation(stateAnimation, value: model.showsSpotifyAppSetup)
         .animation(stateAnimation, value: model.isListOnlyMode)
+        .animation(stateAnimation, value: model.showsSilenceHint)
         .background(WindowVisibilityTracker { model.isPopoverVisible = $0 })
     }
 }
@@ -65,6 +66,10 @@ private struct SessionViews<Destination: View>: View {
             WaveformPulse(isActive: model.isPopoverVisible && model.isListening)
                 .padding(.vertical, Theme.Spacing.xs)
                 .transition(.opacity)
+            if model.showsSilenceHint {
+                SilenceHint(model: model)
+                    .transition(.opacity)
+            }
         } else if let summary = model.summary {
             SummaryRow(summary: summary, listOnly: model.sessionIsListOnly, onDone: model.dismissSummary)
                 .transition(.opacity)
@@ -90,6 +95,46 @@ private struct ListOnlyNote: View {
                 .controlSize(.small)
                 .disabled(model.phase != .idle)
         }
+    }
+}
+
+/// Shown while the Mac's audio stays silent.
+private struct SilenceHint: View {
+    let model: SessionViewModel
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Image(systemName: "speaker.slash")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("No sound from the Mac. If something is playing, allow Tunescoop in System Settings, Privacy & Security, Screen & System Audio Recording.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open System Settings", action: model.openSystemAudioSettings)
+                    .controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Microphone or the Mac's own audio.
+private struct SourcePicker: View {
+    @Binding var selection: AudioSource
+    let enabled: Bool
+
+    var body: some View {
+        Picker("Listen to", selection: $selection) {
+            ForEach(AudioSource.allCases) { source in
+                Label(source.label, systemImage: source.symbol)
+                    .tag(source)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .disabled(!enabled)
+        .accessibilityLabel("Listen to")
     }
 }
 
@@ -211,6 +256,9 @@ private struct ControlCard: View {
                 customMinutes: $model.customMinutes,
                 enabled: model.phase == .idle
             )
+            if AudioSource.systemAvailable {
+                SourcePicker(selection: $model.audioSource, enabled: model.phase == .idle)
+            }
         }
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity)
