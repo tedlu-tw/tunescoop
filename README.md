@@ -1,13 +1,11 @@
 # Tunescoop
 
-A macOS menu bar tool that listens through the microphone for a period you choose, identifies the songs it hears, and adds each one to a Spotify playlist.
+A macOS menu bar tool that listens through the microphone, or to what the Mac itself is playing, for a period you choose, identifies the songs it hears, and adds each one to a Spotify playlist.
 
 It has two parts:
 
 - `engine/`: Python. Records audio, identifies songs, finds them on Spotify, and adds them to a playlist. Works on its own from the command line.
 - `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess and shows what it finds. It has no recognition or Spotify code of its own.
-
-Microphone only; system audio is planned separately.
 
 To try the packaged app, see [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -118,7 +116,13 @@ Each line shows what happened: `added`, `skipped` (already in the playlist, alre
 
 Leave out `--playlist` to only list the songs: nothing is sent to Spotify and no sign-in is needed. Each new song is printed as `found`.
 
-Options: `--clip-seconds` (default 10), `--interval-seconds` (time between clip starts, default 20), `--dedupe-window` (default 180).
+Options: `--source` (`mic`, the default, or `system`; see below), `--clip-seconds` (default 10), `--interval-seconds` (time between clip starts, default 20), `--dedupe-window` (default 180).
+
+### The Mac's own audio
+
+`--source system` identifies what the Mac is playing (a browser, a video, a music app) instead of what the microphone hears. It needs macOS 14.2 or later. The recording is done by `TunescoopSystemAudio`, a small Swift program in `app/Sources/TunescoopSystemAudio`: it taps the output of every app with Core Audio, without muting it, and writes mono 16-bit samples to the engine. Build it with `swift build` in `app/`; the engine finds the debug build there, or the path in `TUNESCOOP_SYSTEM_AUDIO_HELPER`.
+
+macOS asks once whether the app may record the Mac's audio, and lists it under System Settings, Privacy & Security, Screen & System Audio Recording. From the command line the permission belongs to your terminal or editor. When nothing is playing, or access is not allowed, the audio is exact silence: such a clip is reported as `silence` and not sent to Shazam.
 
 Why 20 seconds: Shazam accepted about 3 recognitions per minute when this was measured. Shorter intervals get many requests refused, which the engine reports as `rate_limited` errors and answers by waiting longer.
 
@@ -126,7 +130,7 @@ After a recognition or Spotify error the engine waits longer before the next cli
 
 ### Session logs
 
-Each session writes one CSV and one JSONL file to `~/Library/Application Support/Tunescoop/logs/`. Every clip is one row with its outcome: `added`, `found` (list only), `skipped_duplicate`, `skipped_no_spotify_match`, `no_match`, `repeat`, or `error`. The JSONL file also records the session settings at the start and the totals at the end.
+Each session writes one CSV and one JSONL file to `~/Library/Application Support/Tunescoop/logs/`. Every clip is one row with its outcome: `added`, `found` (list only), `skipped_duplicate`, `skipped_no_spotify_match`, `no_match`, `silence` (Mac audio only), `repeat`, or `error`. The JSONL file also records the session settings at the start and the totals at the end.
 
 ## 9. Run the menu bar app
 
@@ -156,9 +160,9 @@ Microphone permission belongs to the app that launched Tunescoop (your terminal 
 
 `python -m tunescoop serve` reads one JSON command per line on stdin and writes one JSON event per line on stdout. Logs go to stderr only.
 
-Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`, `list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`: `"mic"`), `stop`. `duration_seconds` is a positive integer, or `null` for no time limit; it must be present. `playlist_id` is a playlist ID, or `null` to list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry `remaining_seconds: null` while listening.
+Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`, `list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`: `"mic"` or `"system"`), `stop`. `duration_seconds` is a positive integer, or `null` for no time limit; it must be present. `playlist_id` is a playlist ID, or `null` to list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry `remaining_seconds: null` while listening.
 
-Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only), `skipped`, `no_match`, `error`, `summary` (with `found` counting listed songs). Field names are in `engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors them. `playlists` lists only playlists you own or collaborate on.
+Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only), `skipped`, `no_match`, `silence` (a silent clip of the Mac's audio), `error`, `summary` (with `found` counting listed songs). Field names are in `engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors them. `playlists` lists only playlists you own or collaborate on.
 
 To try it by hand:
 
@@ -183,15 +187,15 @@ This produces `dist/Tunescoop.app`: one app for Apple silicon and Intel Macs (ma
 
 The app holds no Spotify client ID, and the script does not read `.env`. Each person, you included, enters the Client ID of their own Spotify app in the app. The packaged app also ignores any client ID or `.env` file in the environment it is started from.
 
-The app runs its engine with `python -I -B`, so it ignores any Python setup on the Mac and never writes into its own bundle. In the packaged app, Tunescoop asks for microphone access itself, so the macOS prompt names Tunescoop. PyObjC is left out of the bundled engine: the app handles the permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
+The app runs its engine with `python -I -B`, so it ignores any Python setup on the Mac and never writes into its own bundle. In the packaged app, Tunescoop asks for microphone access itself, so the macOS prompt names Tunescoop. `TunescoopSystemAudio` sits next to the app's executable in `Contents/MacOS`, and the app passes its path to the engine; the Info.plist carries the text macOS shows when asking to record the Mac's audio. PyObjC is left out of the bundled engine: the app handles the permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
 
 The app is about 230 MB; the disk image is about 80 MB.
 
 ### Signing
 
-The script signs from the inside out with the hardened runtime: every library and extension module, then each engine's Python, then the app. Entitlements are in `packaging/entitlements/`:
+The script signs from the inside out with the hardened runtime: every library and extension module, then each engine's Python, then `TunescoopSystemAudio`, then the app. Entitlements are in `packaging/entitlements/`:
 
-- Both the app and the Python get `com.apple.security.device.audio-input`, which the hardened runtime requires for the microphone.
+- The app, the Python and `TunescoopSystemAudio` get `com.apple.security.device.audio-input`, which the hardened runtime requires for the microphone.
 - The Python also gets `com.apple.security.cs.disable-library-validation`. Ad-hoc signatures have no Team ID, and without this entitlement the hardened runtime refuses to load the engine's modules ("different Team IDs").
 
 Signing is ad-hoc (`-`) by default. Gatekeeper rejects ad-hoc apps that were downloaded, so each tester approves Tunescoop once: open it, click Done, then System Settings, Privacy & Security, Open Anyway. To sign with a certificate instead, set `TUNESCOOP_SIGN_IDENTITY` (the script then adds a secure timestamp); notarization is not scripted.
@@ -238,11 +242,12 @@ From `app/`: `swift build`.
 
 - Song recognition uses ShazamIO, an unofficial client for Shazam's API. It can break or be rate limited without notice. Measured in December 2026, Shazam allowed about 3 recognitions per minute.
 - Spotify Development Mode needs a Premium owner and allows five users (see above).
+- Recording the Mac's audio needs macOS 14.2 or later; on older versions the app shows only the microphone.
 - When Shazam gives no ISRC and writes the artist in a different script than Spotify does (for example 田馥甄 and Hebe Tien), the song is reported as having no Spotify match instead of being added.
 
 ## Privacy
 
-Everything runs on your Mac. The engine makes network calls only to Shazam (for recognition) and the Spotify Web API. There is no analytics.
+Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The engine makes network calls only to Shazam (for recognition) and the Spotify Web API. There is no analytics.
 
 ## License
 
