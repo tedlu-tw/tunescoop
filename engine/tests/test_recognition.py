@@ -113,3 +113,22 @@ def test_recognize_returns_parsed_track():
             await rec.close()
 
     assert asyncio.run(run()).title == "Fall Apart"
+
+
+def test_parse_apple_music_id():
+    resp = {
+        "matches": [{}],
+        "track": {
+            "key": "276184737",
+            "title": "A Little Happiness",
+            "subtitle": "Hebe Tien",
+            "hub": {
+                "actions": [
+                    {"name": "apple", "type": "applemusicplay", "id": "1019650261"},
+                    {"name": "apple", "type": "uri", "uri": "https://example.com/p.m4a"},
+                ]
+            },
+        },
+    }
+    assert parse_response(resp).apple_music_id == "1019650261"
+    assert parse_response(MATCH).apple_music_id is None
