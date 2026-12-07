@@ -143,17 +143,25 @@ print("   ok:", platform.machine(), "python", platform.python_version(), "numpy"
 '
 }
 
+# The app and TunescoopSystemAudio, the helper that records the Mac's audio.
+SWIFT_PRODUCTS="$APP_NAME TunescoopSystemAudio"
+
 build_swift() {
     log "Building the Swift app for $ARCHS"
-    local slices=()
+    local product arch
     for arch in $ARCHS; do
         (cd "$ROOT/app" && swift build -c release --triple "$arch-apple-macosx$MIN_MACOS" 2>&1 | grep -E "error|warning:|Build complete" || true)
-        local bin="$ROOT/app/.build/$arch-apple-macosx/release/$APP_NAME"
-        [ -f "$bin" ] || fail "Swift build for $arch produced no binary"
-        slices+=("$bin")
     done
-    lipo -create -output "$BUILD/$APP_NAME" "${slices[@]}"
-    echo "   universal binary: $(lipo -archs "$BUILD/$APP_NAME")"
+    for product in $SWIFT_PRODUCTS; do
+        local slices=()
+        for arch in $ARCHS; do
+            local bin="$ROOT/app/.build/$arch-apple-macosx/release/$product"
+            [ -f "$bin" ] || fail "Swift build for $arch produced no $product"
+            slices+=("$bin")
+        done
+        lipo -create -output "$BUILD/$product" "${slices[@]}"
+        echo "   $product: $(lipo -archs "$BUILD/$product")"
+    done
 }
 
 write_info_plist() {
@@ -188,6 +196,8 @@ write_info_plist() {
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Tunescoop listens through the microphone to identify the songs playing around you.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Tunescoop records the audio your Mac is playing to identify the songs in it.</string>
     <key>TunescoopSpotifyRedirectURI</key>
     <string>$SPOTIFY_REDIRECT_URI</string>
 </dict>
@@ -216,6 +226,7 @@ assemble() {
     rm -rf "$APP"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/engine"
     cp "$BUILD/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
+    cp "$BUILD/TunescoopSystemAudio" "$APP/Contents/MacOS/TunescoopSystemAudio"
     cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
     cp "$BUILD/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
     for arch in $ARCHS; do
@@ -251,6 +262,10 @@ sign_app() {
         sign "${flags[@]}" --entitlements "$ents/python.entitlements" \
             "$APP/Contents/Resources/engine/$arch/python/bin/python$PY_MINOR"
     done
+    # The helper runs as a child of the engine; macOS asks about recording
+    # the Mac's audio on behalf of the app, with the app's usage text.
+    sign "${flags[@]}" --entitlements "$ents/app.entitlements" \
+        --identifier "$BUNDLE_ID.system-audio" "$APP/Contents/MacOS/TunescoopSystemAudio"
     sign "${flags[@]}" --entitlements "$ents/app.entitlements" --identifier "$BUNDLE_ID" "$APP"
     codesign --verify --strict --deep "$APP"
     echo "   verified: $(codesign -dv "$APP" 2>&1 | grep -o 'flags=[^ ]*')"
