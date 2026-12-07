@@ -13,6 +13,9 @@
 #                            person's Spotify app must list it
 #   TUNESCOOP_BUNDLE_ID      default tw.tedlu.tunescoop
 #   TUNESCOOP_SIGN_IDENTITY  codesign identity; default "-" (ad-hoc)
+#   TUNESCOOP_UPDATE_REPO    GitHub repository the app checks for newer
+#                            releases; default tedlu-tw/tunescoop, empty
+#                            to leave the check out
 #
 # No Spotify client ID goes into the app, and .env is not read: everyone,
 # including you, signs in with a Spotify app of their own, entered in the
@@ -56,6 +59,7 @@ py_sha256() {
 }
 
 SPOTIFY_REDIRECT_URI="${SPOTIFY_REDIRECT_URI:-http://127.0.0.1:8888/callback}"
+UPDATE_REPO="${TUNESCOOP_UPDATE_REPO-tedlu-tw/tunescoop}"
 
 VERSION="$(grep -E '^version *=' "$ROOT/engine/pyproject.toml" | head -1 | cut -d'"' -f2)"
 BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
@@ -200,6 +204,8 @@ write_info_plist() {
     <string>Tunescoop records the audio your Mac is playing to identify the songs in it.</string>
     <key>TunescoopSpotifyRedirectURI</key>
     <string>$SPOTIFY_REDIRECT_URI</string>
+    <key>TunescoopUpdateRepo</key>
+    <string>$UPDATE_REPO</string>
 </dict>
 </plist>
 PLIST
@@ -319,6 +325,7 @@ make_dmg() {
 main() {
     log "Tunescoop $VERSION ($BUILD_NUMBER), bundle ID $BUNDLE_ID"
     echo "   Spotify redirect URI: $SPOTIFY_REDIRECT_URI"
+    echo "   update check: ${UPDATE_REPO:-off}"
     mkdir -p "$BUILD" "$DIST"
     build_engine_wheel
     for arch in $ARCHS; do

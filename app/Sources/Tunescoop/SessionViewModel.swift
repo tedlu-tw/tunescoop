@@ -21,6 +21,8 @@ struct Banner: Identifiable, Equatable {
         case persistent
         /// Microphone access denied; offers to open System Settings.
         case microphone
+        /// A short confirmation; goes away after 6 seconds.
+        case info
     }
 
     let id = UUID()
@@ -120,6 +122,19 @@ final class SessionViewModel {
     /// signed out (after a new Spotify app was saved).
     @ObservationIgnored private var signInAfterRestart = false
 
+    // Updates
+    /// A newer release than this app, until dismissed.
+    private(set) var availableUpdate: AvailableUpdate?
+    /// Check GitHub for a newer release once a day.
+    var checksForUpdates = UserDefaults.standard.object(forKey: "checkForUpdates") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(checksForUpdates, forKey: "checkForUpdates")
+            if !checksForUpdates { availableUpdate = nil }
+        }
+    }
+    @ObservationIgnored private let updateChecker = UpdateChecker()
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
+
     // UI
     private(set) var banners: [Banner] = []
     var isPopoverVisible = false
@@ -134,6 +149,7 @@ final class SessionViewModel {
         engine.onStatus = { [weak self] status in self?.engineStatusChanged(status) }
         engine.onLaunch = { [weak self] in self?.engine.send(.authStatus) }
         engine.start()
+        startUpdateChecks()
     }
 
     // MARK: - Derived
@@ -341,6 +357,90 @@ final class SessionViewModel {
     func openSystemAudioSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: - Updates
+
+    /// This app's version, for the gear menu; nil in development runs.
+    var appVersion: String? { updateChecker.currentVersion?.description }
+
+    /// False in development runs, which have no version to compare.
+    var canCheckForUpdates: Bool { updateChecker.canCheck }
+
+    private static let updateInterval: TimeInterval = 24 * 60 * 60
+
+    /// Looks every hour whether a day has passed since the last successful
+    /// check, so a Mac that was asleep or offline catches up.
+    private func startUpdateChecks() {
+        guard updateChecker.canCheck else { return }
+        updateTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.checkForUpdatesIfDue()
+                try? await Task.sleep(for: .seconds(60 * 60))
+            }
+        }
+    }
+
+    private func checkForUpdatesIfDue() async {
+        guard checksForUpdates else { return }
+        let defaults = UserDefaults.standard
+        let last = defaults.object(forKey: "lastUpdateCheck") as? Date ?? .distantPast
+        guard Date().timeIntervalSince(last) >= Self.updateInterval else { return }
+        let update: AvailableUpdate?
+        do {
+            update = try await updateChecker.check()
+        } catch {
+            return  // Automatic checks fail quietly and try again in an hour.
+        }
+        defaults.set(Date(), forKey: "lastUpdateCheck")
+        guard let update else { return }
+        if update.version != defaults.string(forKey: "dismissedUpdateVersion") {
+            availableUpdate = update
+        }
+    }
+
+    /// From the gear menu: check now and say what was found.
+    func checkForUpdatesNow() {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let update = try await updateChecker.check()
+                UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
+                if let update {
+                    availableUpdate = update
+                } else {
+                    showInfo("Tunescoop \(appVersion ?? "") is the latest version.")
+                }
+            } catch {
+                showError(ErrorPayload(
+                    code: "update_check",
+                    message: "Could not check for updates. \(error.localizedDescription)",
+                    recoverable: true
+                ))
+            }
+        }
+    }
+
+    func downloadUpdate() {
+        guard let availableUpdate else { return }
+        NSWorkspace.shared.open(availableUpdate.pageURL)
+    }
+
+    /// Hide the notice; this version is not offered again.
+    func dismissUpdate() {
+        guard let availableUpdate else { return }
+        UserDefaults.standard.set(availableUpdate.version, forKey: "dismissedUpdateVersion")
+        self.availableUpdate = nil
+    }
+
+    private func showInfo(_ message: String) {
+        let banner = Banner(code: "info", message: message, kind: .info)
+        banners.removeAll { $0.code == "info" }
+        banners.append(banner)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            self?.dismiss(banner)
         }
     }
 

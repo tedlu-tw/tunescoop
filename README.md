@@ -146,6 +146,10 @@ A waveform icon appears in the menu bar; there is no Dock icon or main window. C
 
 To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. The list is not kept after the app quits; the session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
 
+### Updates
+
+A packaged app checks GitHub for a newer release: at launch, and then every hour it looks whether a day has passed since the last successful check, so a Mac that was asleep or offline catches up. When the latest release is newer than the app, the popover shows "Tunescoop X is available" with a Download button that opens the release page. Dismissing the notice keeps that version from being offered again. The gear menu has "Check for Updates…", a switch for the automatic check, and the app's version. Development runs have no version to compare and do not check. The request is a plain call to `https://api.github.com/repos/<owner>/<repo>/releases/latest`; it sends nothing about you beyond what any web request does (your IP address and a "Tunescoop/<version>" user agent).
+
 The app looks for the engine's Python in this order:
 
 1. `TUNESCOOP_PYTHON` (and optionally `TUNESCOOP_ENGINE_DIR`) in the environment.
@@ -183,7 +187,7 @@ This produces `dist/Tunescoop.app`: one app for Apple silicon and Intel Macs (ma
 2. Installs the engine and its dependencies into each, from prebuilt wheels only, and precompiles them. It runs the Intel Python under Rosetta, so building on an Apple silicon Mac needs Rosetta installed.
 3. Builds the Swift app for both architectures and merges them.
 4. Draws the app icon with `packaging/icon/draw_icon.swift` and turns it into `AppIcon.icns`. The icon is drawn in code, so no image files are kept in the repo; edit the script to change it.
-5. Assembles the bundle with an Info.plist that holds the bundle ID (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage text, and the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default `http://127.0.0.1:8888/callback`).
+5. Assembles the bundle with an Info.plist that holds the bundle ID (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage text, the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default `http://127.0.0.1:8888/callback`), and the GitHub repository checked for updates (`TUNESCOOP_UPDATE_REPO`, default `tedlu-tw/tunescoop`; set it empty to leave the check out).
 
 The app holds no Spotify client ID, and the script does not read `.env`. Each person, you included, enters the Client ID of their own Spotify app in the app. The packaged app also ignores any client ID or `.env` file in the environment it is started from.
 
@@ -247,7 +251,7 @@ From `app/`: `swift build`.
 
 ## Privacy
 
-Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The engine makes network calls only to Shazam (for recognition) and the Spotify Web API. There is no analytics.
+Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The engine makes network calls only to Shazam (for recognition) and the Spotify Web API. The app also asks GitHub once a day whether a newer release exists; you can turn that off in the gear menu. There is no analytics.
 
 ## License
 

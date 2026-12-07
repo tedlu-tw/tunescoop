@@ -13,6 +13,11 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HeaderRow(model: model)
 
+            if let update = model.availableUpdate {
+                UpdateNotice(update: update, model: model)
+                    .transition(.opacity)
+            }
+
             ForEach(model.banners) { banner in
                 BannerView(banner: banner, model: model)
                     .transition(.opacity)
@@ -49,6 +54,7 @@ struct PopoverView: View {
         .animation(stateAnimation, value: model.showsSpotifyAppSetup)
         .animation(stateAnimation, value: model.isListOnlyMode)
         .animation(stateAnimation, value: model.showsSilenceHint)
+        .animation(stateAnimation, value: model.availableUpdate)
         .background(WindowVisibilityTracker { model.isPopoverVisible = $0 })
     }
 }
@@ -157,6 +163,17 @@ private struct HeaderRow: View {
                         .disabled(model.phase != .idle)
                     Button("Change Spotify App…", action: model.chooseAnotherSpotifyApp)
                         .disabled(model.phase != .idle)
+                    Divider()
+                }
+                if model.canCheckForUpdates {
+                    Button("Check for Updates…", action: model.checkForUpdatesNow)
+                    Toggle("Check for Updates Automatically", isOn: Binding(
+                        get: { model.checksForUpdates },
+                        set: { model.checksForUpdates = $0 }
+                    ))
+                    if let version = model.appVersion {
+                        Text("Tunescoop \(version)")
+                    }
                     Divider()
                 }
                 Button("Quit Tunescoop", action: model.quit)
@@ -462,6 +479,39 @@ private struct EmptyScoops: View {
 
 // MARK: - Banners
 
+/// A newer release is on GitHub.
+private struct UpdateNotice: View {
+    let update: AvailableUpdate
+    let model: SessionViewModel
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(Theme.accent)
+            Text("Tunescoop \(update.version) is available.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Download", action: model.downloadUpdate)
+                .controlSize(.small)
+            Button(action: model.dismissUpdate) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(Theme.Spacing.m)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
+                .fill(Theme.accent.opacity(contrast == .increased ? 0.25 : 0.12))
+        )
+        .accessibilityElement(children: .contain)
+    }
+}
+
 private struct BannerView: View {
     let banner: Banner
     let model: SessionViewModel
@@ -469,8 +519,8 @@ private struct BannerView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.s) {
-            Image(systemName: banner.kind == .microphone ? "mic.slash" : "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+            Image(systemName: icon)
+                .foregroundStyle(banner.kind == .info ? Color.secondary : Color.orange)
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text(banner.message)
                     .font(.callout)
@@ -496,10 +546,20 @@ private struct BannerView: View {
         .padding(Theme.Spacing.m)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
-                .fill(Color.orange.opacity(contrast == .increased ? 0.25 : 0.12))
+                .fill(tint.opacity(contrast == .increased ? 0.25 : 0.12))
         )
         .accessibilityElement(children: .contain)
     }
+
+    private var icon: String {
+        switch banner.kind {
+        case .microphone: "mic.slash"
+        case .info: "checkmark.circle"
+        case .recoverable, .persistent: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var tint: Color { banner.kind == .info ? .secondary : .orange }
 }
 
 // MARK: - Window visibility
