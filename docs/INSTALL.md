@@ -6,8 +6,9 @@ You need a Mac with macOS 14 (Sonoma) or later, Apple silicon or Intel. To add s
 
 ## 1. Install
 
-1. Download **Tunescoop.zip** from the [latest release](https://github.com/tedlu-tw/tunescoop/releases/latest) and double-click it to unzip.
-2. Drag **Tunescoop.app** into your Applications folder.
+1. Download **Tunescoop.dmg** from the [latest release](https://github.com/tedlu-tw/tunescoop/releases/latest) and double-click it.
+2. In the window that opens, drag **Tunescoop** onto **Applications**.
+3. Close the window and eject **Tunescoop** from the Finder sidebar.
 
 ## 2. Open it the first time
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build dist/Tunescoop.app: the menu bar app with an embedded Python engine,
-# for Apple silicon and Intel in one bundle. Also writes dist/Tunescoop.zip,
-# the file to attach to a release, and its SHA-256.
+# for Apple silicon and Intel in one bundle. Also writes dist/Tunescoop.dmg,
+# the disk image to attach to a release, and its SHA-256.
 #
 # Usage: packaging/build_app.sh
 #
@@ -238,22 +238,49 @@ sign_app() {
     echo "   verified: $(codesign -dv "$APP" 2>&1 | grep -o 'flags=[^ ]*')"
 }
 
-# Zip without extended attributes: with them, Archive Utility writes ._
-# files next to the bundle's symlinks and the signature no longer verifies.
-# Then unzip a copy and check the signature survived.
-make_zip() {
-    local zip="$DIST/$APP_NAME.zip" check="$BUILD/zip-check"
-    log "Zipping"
-    rm -f "$zip" "$zip.sha256"
-    ditto -c -k --norsrc --noextattr --keepParent "$APP" "$zip"
+# A Python with dmgbuild, in packaging/.cache. Rebuilt when the pinned
+# requirements change.
+dmgbuild_python() {
+    local venv="$CACHE/dmgbuild-venv" req="$ROOT/packaging/dmg-requirements.txt"
+    if ! cmp -s "$req" "$venv/requirements.txt" 2>/dev/null; then
+        log "Installing dmgbuild"
+        rm -rf "$venv"
+        "$ROOT/engine/.venv/bin/python" -m venv "$venv"
+        "$venv/bin/pip" install --quiet --disable-pip-version-check \
+            --require-hashes --only-binary=:all: -r "$req"
+        cp "$req" "$venv/requirements.txt"
+    fi
+    echo "$venv/bin/python"
+}
+
+# The disk image testers download: open it and drag Tunescoop onto the
+# Applications link. Then mount it and check the app's signature, both in
+# the image and in a copy taken out of it.
+make_dmg() {
+    local dmg="$DIST/$APP_NAME.dmg" py mount check="$BUILD/dmg-check"
+    py="$(dmgbuild_python)"
+    log "Making the disk image"
+    rm -f "$dmg" "$dmg.sha256" "$DIST/$APP_NAME.zip" "$DIST/$APP_NAME.zip.sha256"
+    "$py" -I -m dmgbuild -s "$ROOT/packaging/dmg_settings.py" -D app="$APP" \
+        "$APP_NAME" "$dmg" >/dev/null || fail "dmgbuild failed"
+
     rm -rf "$check"
     mkdir -p "$check"
-    ditto -x -k "$zip" "$check"
-    codesign --verify --strict --deep "$check/$APP_NAME.app" || fail "signature broken after unzipping"
+    mount="$check/mount"
+    hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg"
+    local ok=1
+    codesign --verify --strict --deep "$mount/$APP_NAME.app" || ok=0
+    [ "$(readlink "$mount/Applications")" = "/Applications" ] || ok=0
+    [ -f "$mount/.DS_Store" ] || ok=0
+    ditto "$mount/$APP_NAME.app" "$check/$APP_NAME.app"
+    codesign --verify --strict --deep "$check/$APP_NAME.app" || ok=0
+    hdiutil detach -quiet "$mount"
     rm -rf "$check"
-    (cd "$DIST" && shasum -a 256 "$APP_NAME.zip" > "$APP_NAME.zip.sha256")
-    echo "   $zip ($(( $(stat -f%z "$zip") / 1000000 )) MB)"
-    echo "   sha256 $(cut -d' ' -f1 "$zip.sha256")"
+    [ "$ok" = 1 ] || fail "disk image check failed"
+
+    (cd "$DIST" && shasum -a 256 "$APP_NAME.dmg" > "$APP_NAME.dmg.sha256")
+    echo "   $dmg ($(( $(stat -f%z "$dmg") / 1000000 )) MB)"
+    echo "   sha256 $(cut -d' ' -f1 "$dmg.sha256")"
 }
 
 main() {
@@ -267,7 +294,7 @@ main() {
     build_swift
     assemble
     sign_app
-    make_zip
+    make_dmg
     log "Done"
     echo "   $APP"
     du -sh "$APP" | awk '{print "   size: " $1}'

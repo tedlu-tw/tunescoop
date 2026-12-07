@@ -184,7 +184,7 @@ The app holds no Spotify client ID, and the script does not read `.env`. Each pe
 
 The app runs its engine with `python -I -B`, so it ignores any Python setup on the Mac and never writes into its own bundle. In the packaged app, Tunescoop asks for microphone access itself, so the macOS prompt names Tunescoop. PyObjC is left out of the bundled engine: the app handles the permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
 
-The app is about 230 MB, about 81 MB zipped.
+The app is about 230 MB; the disk image is about 80 MB.
 
 ### Signing
 
@@ -195,19 +195,22 @@ The script signs from the inside out with the hardened runtime: every library an
 
 Signing is ad-hoc (`-`) by default. Gatekeeper rejects ad-hoc apps that were downloaded, so each tester approves Tunescoop once: open it, click Done, then System Settings, Privacy & Security, Open Anyway. To sign with a certificate instead, set `TUNESCOOP_SIGN_IDENTITY` (the script then adds a secure timestamp); notarization is not scripted.
 
-The script also writes `dist/Tunescoop.zip` and its SHA-256. It zips without extended attributes (`ditto -c -k --norsrc --noextattr`): with them, Archive Utility writes `._` files next to the bundle's symlinks when unzipping, and the signature no longer verifies. It unzips a copy to check the signature before finishing.
+The script also writes `dist/Tunescoop.dmg` and its SHA-256. The disk image opens to a window with Tunescoop on the left and a link to Applications on the right, to drag it across. It is made with [dmgbuild](https://github.com/dmgbuild/dmgbuild), which writes the window layout without scripting Finder; the script installs it into `packaging/.cache` from `packaging/dmg-requirements.txt` (pinned with hashes), and the layout is in `packaging/dmg_settings.py`. The window has no background image, because Finder draws icon labels white in Dark Mode and they would not show on a light image. Before finishing, the script mounts the image and checks the app's signature, both in the image and in a copy taken out of it.
 
 ## 11. Publish a release
 
-Releases are on GitHub, with `Tunescoop.zip` attached and [docs/INSTALL.md](docs/INSTALL.md) as the release notes. The version is `version` in `engine/pyproject.toml`.
+Releases are on GitHub, with `Tunescoop.dmg` attached and [docs/INSTALL.md](docs/INSTALL.md) as the release notes. The version is `version` in `engine/pyproject.toml`; set it, commit, and push before building.
 
 ```sh
 packaging/build_app.sh
-git tag -a v0.1.0 -m "Tunescoop 0.1.0"
-git push origin main v0.1.0
-gh release create v0.1.0 dist/Tunescoop.zip dist/Tunescoop.zip.sha256 \
-    --title "Tunescoop 0.1.0" --notes-file docs/INSTALL.md --verify-tag
+v=$(grep -m1 '^version' engine/pyproject.toml | cut -d'"' -f2)
+git tag -a "v$v" -m "Tunescoop $v"
+git push origin "v$v"
+gh release create "v$v" dist/Tunescoop.dmg dist/Tunescoop.dmg.sha256 \
+    --title "Tunescoop $v" --notes-file docs/INSTALL.md --verify-tag
 ```
+
+Release notes show every line break, so keep each paragraph of `docs/INSTALL.md` on one line.
 
 Build from the commit you tag, so the app matches the release.
 
