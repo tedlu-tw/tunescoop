@@ -77,6 +77,40 @@ sys.exit(5)
         stream.stop()
 
 
+def test_restart_after_a_format_change_reads_the_new_header(tmp_path):
+    # The helper exits with 6 when the tap's format changes; the session then
+    # stops and starts the stream, which must take the new sample rate.
+    marker = tmp_path / "ran"
+    body = f"""from pathlib import Path
+marker = Path({str(marker)!r})
+if not marker.exists():
+    marker.touch()
+    {HEADER}
+    out.write(bytes(range(1, 201)) * 5); out.flush()
+    sys.stderr.write("tunescoop-system-audio: the audio format changed\\n")
+    sys.exit(6)
+out.write(b'{{"samplerate": 2000, "channels": 1, "format": "s16le"}}\\n'); out.flush()
+out.write(bytes(range(1, 201)) * 20); out.flush()
+sys.stdin.read()
+"""
+    stream = system.SystemAudioStream(helper=fake_helper(tmp_path, body))
+    stream.start()
+    try:
+        assert stream.samplerate == 1000
+        deadline = time.monotonic() + 5
+        while stream._process.poll() is None:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        with pytest.raises(AudioError, match="format changed"):
+            stream.latest_samples(0.1)
+        stream.stop()
+        stream.start()
+        assert stream.samplerate == 2000
+        wait_for(stream, 1.0)
+    finally:
+        stream.stop()
+
+
 def test_old_macos_is_reported_as_unavailable(tmp_path):
     body = 'sys.stderr.write("tunescoop-system-audio: needs macOS 14.2\\n"); sys.exit(2)'
     with pytest.raises(SystemAudioUnavailableError, match="14.2"):

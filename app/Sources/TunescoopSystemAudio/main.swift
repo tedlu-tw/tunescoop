@@ -8,7 +8,12 @@
 // is gone) or on SIGTERM or SIGINT.
 //
 // Exit status: 2 macOS too old, 3 tap not created, 4 recording not started,
-// 5 output closed.
+// 5 output closed, 6 the tap's audio format changed (the header would no
+// longer describe the samples; the engine starts the helper again).
+//
+// Switching the Mac's output (speakers, headphones) and changing a device's
+// sample rate do not interrupt the tap: macOS mixes every process into the
+// tap's own format. Measured on macOS 26.4, December 2026.
 import AVFoundation
 import CoreAudio
 import Foundation
@@ -94,11 +99,36 @@ final class SystemAudioTap {
         }
         guard status == noErr else { fail(4, "could not set up recording (\(status))") }
 
+        watchFormat(of: format)
+
         let header = "{\"samplerate\": \(Int(format.sampleRate)), \"channels\": 1, \"format\": \"s16le\"}\n"
         output.write(Data(header.utf8))
 
         status = AudioDeviceStart(deviceID, procID)
         guard status == noErr else { fail(4, "could not start recording (\(status))") }
+    }
+
+    /// Exit if the tap's format stops matching `format`.
+    private func watchFormat(of format: AVAudioFormat) {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioTapPropertyFormat,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let tapID = tapID
+        AudioObjectAddPropertyListenerBlock(tapID, &address, queue) { _, _ in
+            var current = AudioStreamBasicDescription()
+            var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioTapPropertyFormat,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            guard AudioObjectGetPropertyData(tapID, &address, 0, nil, &size, &current) == noErr else { return }
+            if current.mSampleRate != format.sampleRate || current.mChannelsPerFrame != format.channelCount {
+                fail(6, "the audio format changed")
+            }
+        }
     }
 
     func stop() {
