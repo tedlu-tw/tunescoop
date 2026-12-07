@@ -71,13 +71,73 @@ struct FoundPayload: Codable, Equatable {
     let artist: String
     let coverURL: String?
     let at: String
+    // For adding the song to a playlist later; missing from older engines.
+    let isrc: String?
+    let shazamKey: String?
+    let appleMusicID: String?
 
     enum CodingKeys: String, CodingKey {
         case title
         case artist
         case coverURL = "cover_url"
         case at
+        case isrc
+        case shazamKey = "shazam_key"
+        case appleMusicID = "apple_music_id"
     }
+
+    /// The song as `add_tracks` takes it, if the engine sent its key.
+    var trackRef: TrackRef? {
+        shazamKey.map {
+            TrackRef(title: title, artist: artist, shazamKey: $0, isrc: isrc, appleMusicID: appleMusicID)
+        }
+    }
+}
+
+/// A listed song to add to a playlist later.
+struct TrackRef: Codable, Equatable {
+    let title: String
+    let artist: String
+    let shazamKey: String
+    let isrc: String?
+    let appleMusicID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case artist
+        case shazamKey = "shazam_key"
+        case isrc
+        case appleMusicID = "apple_music_id"
+    }
+}
+
+/// One song from `add_tracks`.
+struct AddResultPayload: Codable, Equatable {
+    enum Outcome: String, Codable {
+        case added
+        case duplicate
+        case noSpotifyMatch = "no_spotify_match"
+        case error
+    }
+
+    let shazamKey: String
+    let outcome: Outcome
+    let spotifyURI: String?
+    let detail: String
+
+    enum CodingKeys: String, CodingKey {
+        case shazamKey = "shazam_key"
+        case outcome
+        case spotifyURI = "spotify_uri"
+        case detail
+    }
+}
+
+/// `add_tracks` finished.
+struct AddDonePayload: Codable, Equatable {
+    let added: Int
+    let skipped: Int
+    let failed: Int
 }
 
 enum SkipReason: String, Codable {
@@ -143,6 +203,8 @@ enum EngineEvent: Decodable, Equatable {
     case silence(SilencePayload)
     case error(ErrorPayload)
     case summary(SummaryPayload)
+    case addResult(AddResultPayload)
+    case addDone(AddDonePayload)
     case unknown(type: String)
 
     private enum TypeKey: String, CodingKey { case type }
@@ -160,6 +222,8 @@ enum EngineEvent: Decodable, Equatable {
         case "silence": self = .silence(try SilencePayload(from: decoder))
         case "error": self = .error(try ErrorPayload(from: decoder))
         case "summary": self = .summary(try SummaryPayload(from: decoder))
+        case "add_result": self = .addResult(try AddResultPayload(from: decoder))
+        case "add_done": self = .addDone(try AddDonePayload(from: decoder))
         default: self = .unknown(type: type)
         }
     }
@@ -206,9 +270,23 @@ enum EngineCommand: Equatable {
     /// `durationSeconds` nil means no time limit; `playlistID` nil means
     /// list the songs without Spotify. Both are sent as JSON null.
     case start(durationSeconds: Int?, playlistID: String?, source: AudioSource)
+    /// Match listed songs on Spotify and add them to a playlist.
+    case addTracks(playlistID: String, tracks: [TrackRef])
     case stop
 
     private struct Simple: Encodable { let type: String }
+
+    private struct AddTracks: Encodable {
+        var type = "add_tracks"
+        let playlistID: String
+        let tracks: [TrackRef]
+
+        enum CodingKeys: String, CodingKey {
+            case type
+            case playlistID = "playlist_id"
+            case tracks
+        }
+    }
 
     private struct Start: Encodable {
         let durationSeconds: Int?
@@ -244,6 +322,8 @@ enum EngineCommand: Equatable {
         case .signOut: data = try encoder.encode(Simple(type: "sign_out"))
         case .listPlaylists: data = try encoder.encode(Simple(type: "list_playlists"))
         case .stop: data = try encoder.encode(Simple(type: "stop"))
+        case let .addTracks(playlistID, tracks):
+            data = try encoder.encode(AddTracks(playlistID: playlistID, tracks: tracks))
         case let .start(durationSeconds, playlistID, source):
             data = try encoder.encode(Start(durationSeconds: durationSeconds, playlistID: playlistID, source: source))
         }

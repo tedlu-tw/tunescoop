@@ -420,9 +420,20 @@ private struct ScoopsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack {
-                Text(model.isListOnlyMode ? "Found this session" : "Scooped this session")
+                Text(model.isListOnlyMode || model.sessionIsListOnly ? "Found this session" : "Scooped this session")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
+                if model.isAddingList {
+                    Text("Adding \(min(model.addingDone + 1, model.addingTotal)) of \(model.addingTotal)…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                } else if model.canAddList {
+                    Button("Add to Playlist", action: model.addListToPlaylist)
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .help("Add these songs to \(model.selectedPlaylist?.name ?? "the chosen playlist")")
+                }
                 if !model.scoops.isEmpty {
                     Button(copied ? "Copied" : "Copy") {
                         model.copySongList()

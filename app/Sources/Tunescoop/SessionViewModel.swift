@@ -8,9 +8,17 @@ struct Scoop: Identifiable, Equatable {
     let artist: String
     let coverURL: URL?
     /// The track added to the playlist; nil for a song only listed.
-    let spotifyURI: String?
+    var spotifyURI: String?
+    /// A listed song's details, for adding it to a playlist later.
+    var track: TrackRef?
+    /// Why adding it later did not add it ("Already in playlist", ...).
+    var note: String?
+    /// Adding it later failed with an error and can be tried again.
+    var canRetry = false
 
     var wasAdded: Bool { spotifyURI != nil }
+    /// A listed song that can still be added to a playlist.
+    var canBeAdded: Bool { !wasAdded && track != nil && (note == nil || canRetry) }
 }
 
 struct Banner: Identifiable, Equatable {
@@ -122,6 +130,12 @@ final class SessionViewModel {
     /// signed out (after a new Spotify app was saved).
     @ObservationIgnored private var signInAfterRestart = false
 
+    // Adding a list later
+    /// Songs sent in the current `add_tracks`, and how many have a result.
+    private(set) var addingTotal = 0
+    private(set) var addingDone = 0
+    @ObservationIgnored private var addingPlaylistName = ""
+
     // Updates
     /// A newer release than this app, until dismissed.
     private(set) var availableUpdate: AvailableUpdate?
@@ -196,7 +210,7 @@ final class SessionViewModel {
     }
 
     var canStart: Bool {
-        phase == .idle && !startRequested && engineStatus == .running
+        phase == .idle && !startRequested && engineStatus == .running && !isAddingList
             && (isListOnlyMode || (isSignedIn && selectedPlaylist != nil))
     }
 
@@ -364,6 +378,62 @@ final class SessionViewModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: - Adding a list later
+
+    var isAddingList: Bool { addingTotal > 0 }
+
+    /// Listed songs that are not in a playlist yet.
+    var songsToAdd: [Scoop] { scoops.filter(\.canBeAdded) }
+
+    /// After listing songs without Spotify and then signing in.
+    var canAddList: Bool {
+        isSignedIn && phase == .idle && !startRequested && !isAddingList
+            && selectedPlaylist != nil && !songsToAdd.isEmpty && engineStatus == .running
+    }
+
+    /// Match the listed songs on Spotify and add them to the chosen playlist.
+    func addListToPlaylist() {
+        guard canAddList, let playlist = selectedPlaylist else { return }
+        let tracks = songsToAdd.reversed().compactMap(\.track)  // oldest first
+        addingTotal = tracks.count
+        addingDone = 0
+        addingPlaylistName = playlist.name
+        engine.send(.addTracks(playlistID: playlist.id, tracks: tracks))
+    }
+
+    private func applyAddResult(_ payload: AddResultPayload) {
+        addingDone += 1
+        guard let index = scoops.firstIndex(where: {
+            $0.track?.shazamKey == payload.shazamKey && !$0.wasAdded
+        }) else { return }
+        scoops[index].canRetry = false
+        switch payload.outcome {
+        case .added:
+            scoops[index].spotifyURI = payload.spotifyURI
+            scoops[index].note = nil
+        case .duplicate:
+            scoops[index].note = "Already in playlist"
+        case .noSpotifyMatch:
+            scoops[index].note = "Not on Spotify"
+        case .error:
+            scoops[index].note = "Not added"
+            scoops[index].canRetry = true
+        }
+    }
+
+    private func finishAdding(_ payload: AddDonePayload) {
+        addingTotal = 0
+        addingDone = 0
+        var parts = ["Added \(payload.added) \(payload.added == 1 ? "song" : "songs") to \(addingPlaylistName)."]
+        if payload.skipped > 0 {
+            parts.append("\(payload.skipped) skipped.")
+        }
+        if payload.failed > 0 {
+            parts.append("\(payload.failed) could not be added; try again.")
+        }
+        showInfo(parts.joined(separator: " "))
     }
 
     // MARK: - Open at login
@@ -535,7 +605,8 @@ final class SessionViewModel {
                 title: payload.title,
                 artist: payload.artist,
                 coverURL: payload.coverURL.flatMap(URL.init(string:)),
-                spotifyURI: nil
+                spotifyURI: nil,
+                track: payload.trackRef
             ), at: 0)
 
         case .skipped, .noMatch:
@@ -550,6 +621,12 @@ final class SessionViewModel {
 
         case let .summary(payload):
             summary = payload
+
+        case let .addResult(payload):
+            applyAddResult(payload)
+
+        case let .addDone(payload):
+            finishAdding(payload)
 
         case .unknown:
             break
@@ -627,6 +704,8 @@ final class SessionViewModel {
             phase = .idle
             endDate = nil
             startRequested = false
+            addingTotal = 0
+            addingDone = 0
             banners.append(Banner(
                 code: "engine",
                 message: "The engine stopped unexpectedly. Restarting it.",
