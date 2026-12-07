@@ -171,6 +171,10 @@ private struct HeaderRow: View {
                         .disabled(model.phase != .idle)
                     Divider()
                 }
+                if model.canClearFoundList {
+                    Button("Clear Found Songs", action: model.clearFoundList)
+                    Divider()
+                }
                 if model.canOpenAtLogin {
                     Toggle("Open at Login", isOn: Binding(
                         get: { model.opensAtLogin },
@@ -420,7 +424,9 @@ private struct ScoopsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack {
-                Text(model.isListOnlyMode || model.sessionIsListOnly ? "Found this session" : "Scooped this session")
+                Text(model.listIsFromEarlierLaunch
+                    ? "Found last time"
+                    : model.isListOnlyMode || model.sessionIsListOnly ? "Found this session" : "Scooped this session")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if model.isAddingList {
