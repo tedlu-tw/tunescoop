@@ -1,14 +1,11 @@
 # Tunescoop
 
-A macOS menu bar tool that listens through the microphone for a period you
-choose, identifies the songs it hears, and adds each one to a Spotify playlist.
+A macOS menu bar tool that listens through the microphone for a period you choose, identifies the songs it hears, and adds each one to a Spotify playlist.
 
 It has two parts:
 
-- `engine/`: Python. Records audio, identifies songs, finds them on Spotify,
-  and adds them to a playlist. Works on its own from the command line.
-- `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess
-  and shows what it finds. It has no recognition or Spotify code of its own.
+- `engine/`: Python. Records audio, identifies songs, finds them on Spotify, and adds them to a playlist. Works on its own from the command line.
+- `app/`: SwiftUI menu bar app (macOS 14+). Starts the engine as a subprocess and shows what it finds. It has no recognition or Spotify code of its own.
 
 Microphone only; system audio is planned separately.
 
@@ -18,24 +15,19 @@ To try the packaged app, see [docs/INSTALL.md](docs/INSTALL.md).
 
 - macOS 14 or later
 - Python 3.10 or later
-- A Spotify account, and a Spotify app you create in the Spotify developer
-  dashboard (see below)
+- A Spotify account, and a Spotify app you create in the Spotify developer dashboard (see below)
 
 ## 1. Create a Spotify app
 
 1. Go to <https://developer.spotify.com/dashboard> and create an app.
-2. Under Redirect URIs, add exactly `http://127.0.0.1:8888/callback`.
-   Spotify does not accept `localhost` here; use `127.0.0.1`.
+2. Under Redirect URIs, add exactly `http://127.0.0.1:8888/callback`. Spotify does not accept `localhost` here; use `127.0.0.1`.
 3. Under APIs used, select Web API.
-4. Copy the Client ID. Tunescoop uses the PKCE flow, so it does not need the
-   client secret.
+4. Copy the Client ID. Tunescoop uses the PKCE flow, so it does not need the client secret.
 
 Spotify Development Mode limits:
 
-- The owner of the Spotify app must have an active Spotify Premium
-  subscription. If Premium lapses, the app stops working until it is renewed.
-- At most five Spotify users can sign in to the app. Add each one under
-  User Management in the dashboard.
+- The owner of the Spotify app must have an active Spotify Premium subscription. If Premium lapses, the app stops working until it is renewed.
+- At most five Spotify users can sign in to the app. Add each one under User Management in the dashboard.
 
 ## 2. Configure
 
@@ -45,8 +37,7 @@ From the repo root:
 cp .env.example .env
 ```
 
-Edit `.env` and set `SPOTIFY_CLIENT_ID`. Keep `SPOTIFY_REDIRECT_URI` the same
-as the redirect URI in the dashboard. `.env` is ignored by git.
+Edit `.env` and set `SPOTIFY_CLIENT_ID`. Keep `SPOTIFY_REDIRECT_URI` the same as the redirect URI in the dashboard. `.env` is ignored by git.
 
 ## 3. Set up the engine
 
@@ -63,37 +54,21 @@ python3 -m venv .venv
 .venv/bin/python -m tunescoop playlists
 ```
 
-`auth` opens your browser to the Spotify consent page. After you approve,
-Spotify redirects to `http://127.0.0.1:8888/callback`, where the engine is
-listening for one request. Port 8888 must be free while you sign in.
+`auth` opens your browser to the Spotify consent page. After you approve, Spotify redirects to `http://127.0.0.1:8888/callback`, where the engine is listening for one request. Port 8888 must be free while you sign in.
 
-`playlists` prints one line per playlist: ID, track count, name, and whether
-you own it or it is collaborative. Add `--modifiable` to show only playlists
-Tunescoop can add songs to. The track count shows `?` if Spotify leaves it
-out of the response.
+`playlists` prints one line per playlist: ID, track count, name, and whether you own it or it is collaborative. Add `--modifiable` to show only playlists Tunescoop can add songs to. The track count shows `?` if Spotify leaves it out of the response.
 
-To sign out, run `.venv/bin/python -m tunescoop auth --sign-out`. This
-deletes the cached token.
+To sign out, run `.venv/bin/python -m tunescoop auth --sign-out`. This deletes the cached token.
 
 ### Your Spotify app in the menu bar app
 
-Everyone who uses Tunescoop signs in through a Spotify app of their own
-(steps 1 to 4 in section 1, which need Spotify Premium). The packaged app
-has no client ID built in: on first launch the sign-in card shows those
-steps and a field for the Client ID; "Save and Sign In" stores it and opens
-Spotify's sign-in page. "Change Spotify app" under the sign-in
-button, or "Change Spotify App…" in the gear menu when signed in, enters a
-different one. The app keeps the ID in its preferences and passes it to the
-engine. A development run with no ID entered uses the one in `.env`.
+Everyone who uses Tunescoop signs in through a Spotify app of their own (steps 1 to 4 in section 1, which need Spotify Premium). The packaged app has no client ID built in: on first launch the sign-in card shows those steps and a field for the Client ID; "Save and Sign In" stores it and opens Spotify's sign-in page. "Change Spotify app" under the sign-in button, or "Change Spotify App…" in the gear menu when signed in, enters a different one. The app keeps the ID in its preferences and passes it to the engine. A development run with no ID entered uses the one in `.env`.
 
-Each cached token records the client ID it was granted to. After switching
-apps, the old token is ignored and you sign in again.
+Each cached token records the client ID it was granted to. After switching apps, the old token is ignored and you sign in again.
 
 ### Where the token is stored
 
-`~/Library/Application Support/Tunescoop/spotify_token.json`, readable only
-by your user (mode 0600). It holds the access token and the refresh token.
-Nothing is stored inside the repo.
+`~/Library/Application Support/Tunescoop/spotify_token.json`, readable only by your user (mode 0600). It holds the access token and the refresh token. Nothing is stored inside the repo.
 
 ## 5. Test the microphone
 
@@ -101,20 +76,13 @@ Nothing is stored inside the repo.
 .venv/bin/python scripts/m1_record_clip.py --play
 ```
 
-This records 10 seconds from the default input device, saves it to
-`~/Library/Application Support/Tunescoop/m1_clip.wav`, and plays it back.
-Use `--seconds` and `--out` to change the length and location.
+This records 10 seconds from the default input device, saves it to `~/Library/Application Support/Tunescoop/m1_clip.wav`, and plays it back. Use `--seconds` and `--out` to change the length and location.
 
-The engine records mono 16-bit audio at the device's own rate if that is
-44.1 or 48 kHz, otherwise at whichever of the two the device accepts.
+The engine records mono 16-bit audio at the device's own rate if that is 44.1 or 48 kHz, otherwise at whichever of the two the device accepts.
 
 ### Microphone permission
 
-macOS asks for microphone access the first time. When you run the engine
-from the command line, the permission belongs to your terminal or editor
-(Terminal, iTerm, VS Code), not to Python. If access is denied, the engine
-stops with this fix: allow microphone access in System Settings, Privacy &
-Security, Microphone, for that app.
+macOS asks for microphone access the first time. When you run the engine from the command line, the permission belongs to your terminal or editor (Terminal, iTerm, VS Code), not to Python. If access is denied, the engine stops with this fix: allow microphone access in System Settings, Privacy & Security, Microphone, for that app.
 
 ## 6. Identify a song
 
@@ -124,30 +92,19 @@ Play a song near the Mac, then:
 .venv/bin/python scripts/m2_recognize_once.py
 ```
 
-It records 10 seconds and prints the title, artist, ISRC, and cover art URL,
-or `no match`. `--songs 3` repeats three times and waits for Enter between
-songs. `--file clip.wav` identifies a saved file instead of recording. `-v`
-logs Shazam's match details to stderr.
+It records 10 seconds and prints the title, artist, ISRC, and cover art URL, or `no match`. `--songs 3` repeats three times and waits for Enter between songs. `--file clip.wav` identifies a saved file instead of recording. `-v` logs Shazam's match details to stderr.
 
 ## 7. Match a song on Spotify and add it
 
-Create a playlist you own for testing, find its ID with
-`python -m tunescoop playlists --modifiable`, then:
+Create a playlist you own for testing, find its ID with `python -m tunescoop playlists --modifiable`, then:
 
 ```sh
 .venv/bin/python scripts/m3_add_one_track.py --playlist <id>
 ```
 
-It checks that a made-up title finds nothing, matches a known track, adds it,
-and adds it again to confirm the duplicate is skipped. `--from-mic`
-identifies whatever is playing first. `--dry-run` matches without adding.
+It checks that a made-up title finds nothing, matches a known track, adds it, and adds it again to confirm the duplicate is skipped. `--from-mic` identifies whatever is playing first. `--dry-run` matches without adding.
 
-How matching works: search Spotify by ISRC first, then by title and artist,
-then by plain text. A result is used only if its title and artist roughly
-match what Shazam heard, and it is not a different version (instrumental,
-remix, live, and so on) unless Shazam's title says so. If the ISRC is the
-same, either the title or the artist matching is enough. A song is skipped if
-the playlist already has the same Spotify track or the same ISRC.
+How matching works: search Spotify by ISRC first, then by title and artist, then by plain text. A result is used only if its title and artist roughly match what Shazam heard, and it is not a different version (instrumental, remix, live, and so on) unless Shazam's title says so. If the ISRC is the same, either the title or the artist matching is enough. A song is skipped if the playlist already has the same Spotify track or the same ISRC.
 
 ## 8. Run a listening session
 
@@ -155,44 +112,25 @@ the playlist already has the same Spotify track or the same ISRC.
 .venv/bin/python -m tunescoop run --minutes 30 --playlist <id>
 ```
 
-The engine listens through the microphone, identifies songs, and adds each
-new one to the playlist. It stops when the time is up, or after the current
-clip when you press Ctrl-C (press it twice to quit at once). Leave out
-`--minutes` to listen with no time limit, until you press Ctrl-C.
+The engine listens through the microphone, identifies songs, and adds each new one to the playlist. It stops when the time is up, or after the current clip when you press Ctrl-C (press it twice to quit at once). Leave out `--minutes` to listen with no time limit, until you press Ctrl-C.
 
-Each line shows what happened: `added`, `skipped` (already in the playlist,
-already added this session, or not found on Spotify), `no match` (Shazam did
-not recognize the audio), or `error`. Hearing the same song again within 3
-minutes is not reported, because a song is recognized again on every clip
-while it plays.
+Each line shows what happened: `added`, `skipped` (already in the playlist, already added this session, or not found on Spotify), `no match` (Shazam did not recognize the audio), or `error`. Hearing the same song again within 3 minutes is not reported, because a song is recognized again on every clip while it plays.
 
-Leave out `--playlist` to only list the songs: nothing is sent to Spotify
-and no sign-in is needed. Each new song is printed as `found`.
+Leave out `--playlist` to only list the songs: nothing is sent to Spotify and no sign-in is needed. Each new song is printed as `found`.
 
-Options: `--clip-seconds` (default 10), `--interval-seconds` (time between
-clip starts, default 20), `--dedupe-window` (default 180).
+Options: `--clip-seconds` (default 10), `--interval-seconds` (time between clip starts, default 20), `--dedupe-window` (default 180).
 
-Why 20 seconds: Shazam accepted about 3 recognitions per minute when this
-was measured. Shorter intervals get many requests refused, which the engine
-reports as `rate_limited` errors and answers by waiting longer.
+Why 20 seconds: Shazam accepted about 3 recognitions per minute when this was measured. Shorter intervals get many requests refused, which the engine reports as `rate_limited` errors and answers by waiting longer.
 
-After a recognition or Spotify error the engine waits longer before the next
-clip, doubling up to 60 seconds, and keeps going. It stops on errors it
-cannot recover from: microphone access denied, Spotify sign-in expired, or
-the playlist no longer exists or cannot be changed.
+After a recognition or Spotify error the engine waits longer before the next clip, doubling up to 60 seconds, and keeps going. It stops on errors it cannot recover from: microphone access denied, Spotify sign-in expired, or the playlist no longer exists or cannot be changed.
 
 ### Session logs
 
-Each session writes one CSV and one JSONL file to
-`~/Library/Application Support/Tunescoop/logs/`. Every clip is one row with
-its outcome: `added`, `found` (list only), `skipped_duplicate`, `skipped_no_spotify_match`,
-`no_match`, `repeat`, or `error`. The JSONL file also records the session
-settings at the start and the totals at the end.
+Each session writes one CSV and one JSONL file to `~/Library/Application Support/Tunescoop/logs/`. Every clip is one row with its outcome: `added`, `found` (list only), `skipped_duplicate`, `skipped_no_spotify_match`, `no_match`, `repeat`, or `error`. The JSONL file also records the session settings at the start and the totals at the end.
 
 ## 9. Run the menu bar app
 
-Set up the engine first (steps 1 to 4). Then, with Xcode or the Command Line
-Tools installed:
+Set up the engine first (steps 1 to 4). Then, with Xcode or the Command Line Tools installed:
 
 ```sh
 cd app
@@ -200,54 +138,27 @@ swift build
 .build/debug/Tunescoop
 ```
 
-A waveform icon appears in the menu bar; there is no Dock icon or main
-window. Click it to choose a length and a playlist and start listening.
-The "No limit" chip listens until you press stop; the clock then counts up
-the time spent listening instead of down.
+A waveform icon appears in the menu bar; there is no Dock icon or main window. Click it to choose a length and a playlist and start listening. The "No limit" chip listens until you press stop; the clock then counts up the time spent listening instead of down.
 
-To use Tunescoop without Spotify, click "Listen without Spotify" on the
-sign-in card. Songs are then only listed in the popover. The button next
-to each one opens a Spotify search for its title and artist (in the Spotify
-app if it is installed, otherwise on open.spotify.com): Shazam gives a
-Spotify search link, not the track itself. "Copy" copies the session's songs
-as text, one "Title – Artist" per line. The list is not kept after the app
-quits; the session log keeps every song found.
-Quit from the gear menu. Quitting also stops the engine.
+To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. The list is not kept after the app quits; the session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
 
 The app looks for the engine's Python in this order:
 
-1. `TUNESCOOP_PYTHON` (and optionally `TUNESCOOP_ENGINE_DIR`) in the
-   environment.
-2. The `pythonPath` and `engineDirectory` user defaults:
-   `defaults write Tunescoop pythonPath /path/to/engine/.venv/bin/python`.
-3. The first `engine/.venv/bin/python` found in a folder above the app's
-   executable or the current directory. Running from `app/` finds this
-   repo's engine.
+1. `TUNESCOOP_PYTHON` (and optionally `TUNESCOOP_ENGINE_DIR`) in the environment.
+2. The `pythonPath` and `engineDirectory` user defaults: `defaults write Tunescoop pythonPath /path/to/engine/.venv/bin/python`.
+3. The first `engine/.venv/bin/python` found in a folder above the app's executable or the current directory. Running from `app/` finds this repo's engine.
 
-If the engine exits unexpectedly, the app restarts it (after 1 second,
-doubling up to 30 seconds) and shows a notice. If the app quits or
-crashes, the engine notices its input closing and exits.
+If the engine exits unexpectedly, the app restarts it (after 1 second, doubling up to 30 seconds) and shows a notice. If the app quits or crashes, the engine notices its input closing and exits.
 
-Microphone permission belongs to the app that launched Tunescoop (your
-terminal or editor) until Tunescoop is packaged as a `.app`.
+Microphone permission belongs to the app that launched Tunescoop (your terminal or editor) until Tunescoop is packaged as a `.app`.
 
 ### Engine protocol
 
-`python -m tunescoop serve` reads one JSON command per line on stdin and
-writes one JSON event per line on stdout. Logs go to stderr only.
+`python -m tunescoop serve` reads one JSON command per line on stdin and writes one JSON event per line on stdout. Logs go to stderr only.
 
-Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`,
-`list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`:
-`"mic"`), `stop`. `duration_seconds` is a positive integer, or `null` for no
-time limit; it must be present. `playlist_id` is a playlist ID, or `null` to
-list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry
-`remaining_seconds: null` while listening.
+Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`, `list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`: `"mic"`), `stop`. `duration_seconds` is a positive integer, or `null` for no time limit; it must be present. `playlist_id` is a playlist ID, or `null` to list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry `remaining_seconds: null` while listening.
 
-Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only),
-`skipped`, `no_match`, `error`, `summary` (with `found` counting listed
-songs). Field names are in
-`engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors
-them. `playlists` lists only playlists you own or collaborate on.
+Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only), `skipped`, `no_match`, `error`, `summary` (with `found` counting listed songs). Field names are in `engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors them. `playlists` lists only playlists you own or collaborate on.
 
 To try it by hand:
 
@@ -262,64 +173,33 @@ printf '%s\n' '{"type":"auth_status"}' '{"type":"list_playlists"}' | .venv/bin/p
 packaging/build_app.sh
 ```
 
-This produces `dist/Tunescoop.app`: one app for Apple silicon and Intel
-Macs (macOS 14 or later) that needs no Python, venv, or `.env` on the Mac
-it runs on. The script:
+This produces `dist/Tunescoop.app`: one app for Apple silicon and Intel Macs (macOS 14 or later) that needs no Python, venv, or `.env` on the Mac it runs on. The script:
 
-1. Downloads Python 3.13 for both architectures (python-build-standalone,
-   pinned and checked against SHA-256 sums) into `packaging/.cache/`.
-2. Installs the engine and its dependencies into each, from prebuilt wheels
-   only, and precompiles them. It runs the Intel Python under Rosetta, so
-   building on an Apple silicon Mac needs Rosetta installed.
+1. Downloads Python 3.13 for both architectures (python-build-standalone, pinned and checked against SHA-256 sums) into `packaging/.cache/`.
+2. Installs the engine and its dependencies into each, from prebuilt wheels only, and precompiles them. It runs the Intel Python under Rosetta, so building on an Apple silicon Mac needs Rosetta installed.
 3. Builds the Swift app for both architectures and merges them.
-4. Assembles the bundle with an Info.plist that holds the bundle ID
-   (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage
-   text, and the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default
-   `http://127.0.0.1:8888/callback`).
+4. Assembles the bundle with an Info.plist that holds the bundle ID (`tw.tedlu.tunescoop`, or `TUNESCOOP_BUNDLE_ID`), the microphone usage text, and the Spotify redirect URI (`SPOTIFY_REDIRECT_URI`, default `http://127.0.0.1:8888/callback`).
 
-The app holds no Spotify client ID, and the script does not read `.env`.
-Each person, you included, enters the Client ID of their own Spotify app in
-the app. The packaged app also ignores any client ID or `.env` file in the
-environment it is started from.
+The app holds no Spotify client ID, and the script does not read `.env`. Each person, you included, enters the Client ID of their own Spotify app in the app. The packaged app also ignores any client ID or `.env` file in the environment it is started from.
 
-The app runs its engine with `python -I -B`, so it ignores any Python setup
-on the Mac and never writes into its own bundle. In the packaged app,
-Tunescoop asks for microphone access itself, so the macOS prompt names
-Tunescoop. PyObjC is left out of the bundled engine: the app handles the
-permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
+The app runs its engine with `python -I -B`, so it ignores any Python setup on the Mac and never writes into its own bundle. In the packaged app, Tunescoop asks for microphone access itself, so the macOS prompt names Tunescoop. PyObjC is left out of the bundled engine: the app handles the permission, and PyObjC 13.1's Intel CoreMedia module cannot load.
 
 The app is about 230 MB, about 81 MB zipped.
 
 ### Signing
 
-The script signs from the inside out with the hardened runtime: every
-library and extension module, then each engine's Python, then the app.
-Entitlements are in `packaging/entitlements/`:
+The script signs from the inside out with the hardened runtime: every library and extension module, then each engine's Python, then the app. Entitlements are in `packaging/entitlements/`:
 
-- Both the app and the Python get `com.apple.security.device.audio-input`,
-  which the hardened runtime requires for the microphone.
-- The Python also gets `com.apple.security.cs.disable-library-validation`.
-  Ad-hoc signatures have no Team ID, and without this entitlement the
-  hardened runtime refuses to load the engine's modules ("different Team
-  IDs").
+- Both the app and the Python get `com.apple.security.device.audio-input`, which the hardened runtime requires for the microphone.
+- The Python also gets `com.apple.security.cs.disable-library-validation`. Ad-hoc signatures have no Team ID, and without this entitlement the hardened runtime refuses to load the engine's modules ("different Team IDs").
 
-Signing is ad-hoc (`-`) by default. Gatekeeper rejects ad-hoc apps that
-were downloaded, so each tester approves Tunescoop once: open it, click
-Done, then System Settings, Privacy & Security, Open Anyway. To sign with
-a certificate instead, set `TUNESCOOP_SIGN_IDENTITY` (the script then adds
-a secure timestamp); notarization is not scripted.
+Signing is ad-hoc (`-`) by default. Gatekeeper rejects ad-hoc apps that were downloaded, so each tester approves Tunescoop once: open it, click Done, then System Settings, Privacy & Security, Open Anyway. To sign with a certificate instead, set `TUNESCOOP_SIGN_IDENTITY` (the script then adds a secure timestamp); notarization is not scripted.
 
-The script also writes `dist/Tunescoop.zip` and its SHA-256. It zips
-without extended attributes (`ditto -c -k --norsrc --noextattr`): with
-them, Archive Utility writes `._` files next to the bundle's symlinks when
-unzipping, and the signature no longer verifies. It unzips a copy to check
-the signature before finishing.
+The script also writes `dist/Tunescoop.zip` and its SHA-256. It zips without extended attributes (`ditto -c -k --norsrc --noextattr`): with them, Archive Utility writes `._` files next to the bundle's symlinks when unzipping, and the signature no longer verifies. It unzips a copy to check the signature before finishing.
 
 ## 11. Publish a release
 
-Releases are on GitHub, with `Tunescoop.zip` attached and
-[docs/INSTALL.md](docs/INSTALL.md) as the release notes. The version is
-`version` in `engine/pyproject.toml`.
+Releases are on GitHub, with `Tunescoop.zip` attached and [docs/INSTALL.md](docs/INSTALL.md) as the release notes. The version is `version` in `engine/pyproject.toml`.
 
 ```sh
 packaging/build_app.sh
@@ -343,44 +223,27 @@ From `engine/`:
 
 From `app/`: `swift build`.
 
-`engine/scripts/` holds smoke tests that call real services and run by hand,
-one per milestone:
+`engine/scripts/` holds smoke tests that call real services and run by hand, one per milestone:
 
-- `m0_spotify_auth.py`: signs in, lists playlists, then removes the cached
-  access token and checks that the refresh token gets a new one.
-- `m1_record_clip.py`: records a clip from the microphone and saves it as
-  WAV.
+- `m0_spotify_auth.py`: signs in, lists playlists, then removes the cached access token and checks that the refresh token gets a new one.
+- `m1_record_clip.py`: records a clip from the microphone and saves it as WAV.
 - `m2_recognize_once.py`: records a clip and identifies the song.
-- `m3_add_one_track.py`: matches a track on Spotify and adds it to a
-  playlist.
+- `m3_add_one_track.py`: matches a track on Spotify and adds it to a playlist.
 
 ## Known limits
 
-- Song recognition uses ShazamIO, an unofficial client for Shazam's API. It
-  can break or be rate limited without notice. Measured in December 2026,
-  Shazam allowed about 3 recognitions per minute.
-- Spotify Development Mode needs a Premium owner and allows five users (see
-  above).
-- When Shazam gives no ISRC and writes the artist in a different script than
-  Spotify does (for example 田馥甄 and Hebe Tien), the song is reported as
-  having no Spotify match instead of being added.
+- Song recognition uses ShazamIO, an unofficial client for Shazam's API. It can break or be rate limited without notice. Measured in December 2026, Shazam allowed about 3 recognitions per minute.
+- Spotify Development Mode needs a Premium owner and allows five users (see above).
+- When Shazam gives no ISRC and writes the artist in a different script than Spotify does (for example 田馥甄 and Hebe Tien), the song is reported as having no Spotify match instead of being added.
 
 ## Privacy
 
-Everything runs on your Mac. The engine makes network calls only to Shazam
-(for recognition) and the Spotify Web API. There is no analytics.
+Everything runs on your Mac. The engine makes network calls only to Shazam (for recognition) and the Spotify Web API. There is no analytics.
 
 ## License
 
 Copyright (C) 2026 Hao-Tian Ted Lu
 
-Tunescoop is free software: you can redistribute it and/or modify it under
-the terms of the GNU General Public License, version 3, as published by the
-Free Software Foundation. It is distributed in the hope that it will be
-useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE)
-for the full text.
+Tunescoop is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
-The packaged app includes Python and third-party packages under their own
-licenses (MIT, BSD, Apache 2.0, MPL 2.0 and PSF), all compatible with the
-GPL version 3. Their license files are inside the app, next to each package.
+The packaged app includes Python and third-party packages under their own licenses (MIT, BSD, Apache 2.0, MPL 2.0 and PSF), all compatible with the GPL version 3. Their license files are inside the app, next to each package.
