@@ -1,3 +1,3 @@
 """Tunescoop engine: identify songs from audio and add them to a Spotify playlist."""
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
