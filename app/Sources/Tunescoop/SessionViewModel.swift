@@ -91,6 +91,19 @@ final class SessionViewModel {
         didSet { UserDefaults.standard.set(selectedPlaylistID, forKey: "selectedPlaylistID") }
     }
 
+    /// What sessions listen to. Falls back to the microphone where the
+    /// Mac's audio cannot be recorded.
+    var audioSource: AudioSource = AudioSource(
+        rawValue: UserDefaults.standard.string(forKey: "audioSource") ?? ""
+    ) ?? .mic {
+        didSet { UserDefaults.standard.set(audioSource.rawValue, forKey: "audioSource") }
+    }
+
+    /// The source of the current or last session.
+    private(set) var sessionSource: AudioSource = .mic
+    /// Silent clips in a row from the Mac's audio.
+    private(set) var silentClips = 0
+
     /// Listen and list songs without signing in to Spotify.
     private(set) var listOnly = UserDefaults.standard.bool(forKey: "listOnly") {
         didSet { UserDefaults.standard.set(listOnly, forKey: "listOnly") }
@@ -131,6 +144,17 @@ final class SessionViewModel {
     var isSignedIn: Bool {
         if case .signedIn = auth { return true }
         return false
+    }
+
+    /// The source the next session will use.
+    var effectiveAudioSource: AudioSource {
+        audioSource == .system && !AudioSource.systemAvailable ? .mic : audioSource
+    }
+
+    /// The Mac's audio has been silent for a while: nothing is playing, or
+    /// macOS is not letting Tunescoop record it.
+    var showsSilenceHint: Bool {
+        phase == .listening && sessionSource == .system && silentClips >= 2
     }
 
     /// Sessions list songs instead of adding them: chosen, and not signed in.
@@ -196,9 +220,14 @@ final class SessionViewModel {
         sessionTotalSeconds = selectedDurationSeconds ?? 0
         sessionIsUnlimited = selectedDurationSeconds == nil
         sessionStartDate = nil
+        silentClips = 0
+        let source = effectiveAudioSource
+        sessionSource = source
         let duration = selectedDurationSeconds
         Task { [weak self] in
-            let allowed = await MicrophonePermission.ensureAllowed()
+            // Only the microphone needs microphone access. macOS asks about
+            // recording the Mac's audio itself when the recording starts.
+            let allowed = source == .mic ? await MicrophonePermission.ensureAllowed() : true
             guard let self else { return }
             guard allowed else {
                 self.startRequested = false
@@ -209,7 +238,7 @@ final class SessionViewModel {
                 ))
                 return
             }
-            self.engine.send(.start(durationSeconds: duration, playlistID: playlistID))
+            self.engine.send(.start(durationSeconds: duration, playlistID: playlistID, source: source))
         }
     }
 
@@ -308,6 +337,13 @@ final class SessionViewModel {
         }
     }
 
+    /// Where macOS lists apps allowed to record the Mac's audio.
+    func openSystemAudioSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func quit() {
         NSApp.terminate(nil)
     }
@@ -356,8 +392,10 @@ final class SessionViewModel {
                 spotifyURI: payload.spotifyURI
             )
             scoops.insert(scoop, at: 0)
+            silentClips = 0
 
         case let .found(payload):
+            silentClips = 0
             scoops.insert(Scoop(
                 title: payload.title,
                 artist: payload.artist,
@@ -367,7 +405,10 @@ final class SessionViewModel {
 
         case .skipped, .noMatch:
             // Only counted in the end-of-session summary.
-            break
+            silentClips = 0
+
+        case .silence:
+            silentClips += 1
 
         case let .error(payload):
             showError(payload)

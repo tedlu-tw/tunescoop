@@ -84,6 +84,14 @@ class NoMatchEvent:
 
 
 @dataclass(frozen=True)
+class SilenceEvent:
+    """A clip of the Mac's audio was silent, so it was not sent to Shazam."""
+
+    type: ClassVar[str] = "silence"
+    at: str
+
+
+@dataclass(frozen=True)
 class ErrorEvent:
     type: ClassVar[str] = "error"
     code: str
@@ -111,6 +119,7 @@ Event = (
     | FoundEvent
     | SkippedEvent
     | NoMatchEvent
+    | SilenceEvent
     | ErrorEvent
     | SummaryEvent
 )
@@ -163,12 +172,13 @@ class ListPlaylistsCommand:
 @dataclass(frozen=True)
 class StartCommand:
     """`duration_seconds` null means no time limit (run until `stop`).
-    `playlist_id` null means list the songs without Spotify."""
+    `playlist_id` null means list the songs without Spotify. `source` is
+    "mic" for the microphone or "system" for what the Mac is playing."""
 
     type: ClassVar[str] = "start"
     duration_seconds: int | None
     playlist_id: str | None
-    source: Literal["mic"] = "mic"
+    source: Literal["mic", "system"] = "mic"
 
 
 @dataclass(frozen=True)
@@ -226,9 +236,9 @@ def parse_command(line: str) -> Command:
             raise ProtocolError("start needs a positive integer duration_seconds, or null.")
         if playlist_id is not None and (not isinstance(playlist_id, str) or not playlist_id):
             raise ProtocolError("start needs a playlist_id string, or null.")
-        if source != "mic":
-            raise ProtocolError(f"Unsupported source {source!r}; only 'mic' is available.")
-        return StartCommand(duration_seconds=duration, playlist_id=playlist_id, source="mic")
+        if source not in ("mic", "system"):
+            raise ProtocolError(f"Unsupported source {source!r}; use 'mic' or 'system'.")
+        return StartCommand(duration_seconds=duration, playlist_id=playlist_id, source=source)
     raise ProtocolError(f"Unknown command type {kind!r}.")
 
 

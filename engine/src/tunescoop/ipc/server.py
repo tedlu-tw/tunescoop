@@ -23,7 +23,7 @@ from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOauthError
 
 from tunescoop import config
-from tunescoop.audio.mic import MicrophoneStream
+from tunescoop.audio.streams import make_stream
 from tunescoop.ipc.protocol import (
     AuthEvent,
     AuthStatusCommand,
@@ -65,7 +65,7 @@ def _default_session_factory(
     session_log = SessionLog()
     runner = SessionRunner(
         cfg,
-        source=MicrophoneStream(),
+        source=make_stream(cfg.source),
         recognizer=recognizer,
         target=(SpotifyTarget(sp, cfg.playlist_id) if sp is not None and cfg.playlist_id else None),
         emit=emit,
@@ -284,6 +284,7 @@ class EngineServer:
         cfg = SessionConfig(
             duration_seconds=command.duration_seconds,
             playlist_id=command.playlist_id,
+            source=command.source,
             clip_seconds=defaults.clip_seconds,
             interval_seconds=defaults.interval_seconds,
             dedupe_window_seconds=defaults.dedupe_window_seconds,

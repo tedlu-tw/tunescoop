@@ -95,6 +95,11 @@ struct NoMatchPayload: Codable, Equatable {
     let at: String
 }
 
+/// A clip of the Mac's audio was silent and was not sent to Shazam.
+struct SilencePayload: Codable, Equatable {
+    let at: String
+}
+
 struct ErrorPayload: Codable, Equatable {
     let code: String
     let message: String
@@ -135,6 +140,7 @@ enum EngineEvent: Decodable, Equatable {
     case found(FoundPayload)
     case skipped(SkippedPayload)
     case noMatch(NoMatchPayload)
+    case silence(SilencePayload)
     case error(ErrorPayload)
     case summary(SummaryPayload)
     case unknown(type: String)
@@ -151,6 +157,7 @@ enum EngineEvent: Decodable, Equatable {
         case "found": self = .found(try FoundPayload(from: decoder))
         case "skipped": self = .skipped(try SkippedPayload(from: decoder))
         case "no_match": self = .noMatch(try NoMatchPayload(from: decoder))
+        case "silence": self = .silence(try SilencePayload(from: decoder))
         case "error": self = .error(try ErrorPayload(from: decoder))
         case "summary": self = .summary(try SummaryPayload(from: decoder))
         default: self = .unknown(type: type)
@@ -160,6 +167,36 @@ enum EngineEvent: Decodable, Equatable {
 
 // MARK: - Commands (app to engine)
 
+/// What a session listens to.
+enum AudioSource: String, CaseIterable, Identifiable {
+    /// The microphone: music playing in the room.
+    case mic
+    /// What the Mac itself is playing. Needs macOS 14.2 or later.
+    case system
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .mic: "Microphone"
+        case .system: "Mac Audio"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .mic: "mic"
+        case .system: "speaker.wave.2"
+        }
+    }
+
+    /// Recording the Mac's audio uses Core Audio taps, added in macOS 14.2.
+    static var systemAvailable: Bool {
+        if #available(macOS 14.2, *) { return true }
+        return false
+    }
+}
+
 enum EngineCommand: Equatable {
     case authStatus
     case signIn
@@ -168,7 +205,7 @@ enum EngineCommand: Equatable {
     case listPlaylists
     /// `durationSeconds` nil means no time limit; `playlistID` nil means
     /// list the songs without Spotify. Both are sent as JSON null.
-    case start(durationSeconds: Int?, playlistID: String?)
+    case start(durationSeconds: Int?, playlistID: String?, source: AudioSource)
     case stop
 
     private struct Simple: Encodable { let type: String }
@@ -176,6 +213,7 @@ enum EngineCommand: Equatable {
     private struct Start: Encodable {
         let durationSeconds: Int?
         let playlistID: String?
+        let source: AudioSource
 
         enum CodingKeys: String, CodingKey {
             case type
@@ -191,7 +229,7 @@ enum EngineCommand: Equatable {
             try container.encode("start", forKey: .type)
             try container.encode(durationSeconds, forKey: .durationSeconds)
             try container.encode(playlistID, forKey: .playlistID)
-            try container.encode("mic", forKey: .source)
+            try container.encode(source.rawValue, forKey: .source)
         }
     }
 
@@ -206,8 +244,8 @@ enum EngineCommand: Equatable {
         case .signOut: data = try encoder.encode(Simple(type: "sign_out"))
         case .listPlaylists: data = try encoder.encode(Simple(type: "list_playlists"))
         case .stop: data = try encoder.encode(Simple(type: "stop"))
-        case let .start(durationSeconds, playlistID):
-            data = try encoder.encode(Start(durationSeconds: durationSeconds, playlistID: playlistID))
+        case let .start(durationSeconds, playlistID, source):
+            data = try encoder.encode(Start(durationSeconds: durationSeconds, playlistID: playlistID, source: source))
         }
         data.append(0x0A)
         return data

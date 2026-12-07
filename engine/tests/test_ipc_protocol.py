@@ -87,8 +87,8 @@ def test_start_source_defaults_to_mic():
         ('{"type":"start","duration_seconds":-5,"playlist_id":"x"}', "positive integer"),
         ('{"type":"start","duration_seconds":60}', "playlist_id"),
         (
-            '{"type":"start","duration_seconds":60,"playlist_id":"x","source":"system"}',
-            "only 'mic'",
+            '{"type":"start","duration_seconds":60,"playlist_id":"x","source":"radio"}',
+            "use 'mic' or 'system'",
         ),
     ],
 )
@@ -118,3 +118,15 @@ def test_start_with_null_playlist_lists_only():
 def test_start_rejects_bad_playlist_id(value):
     with pytest.raises(p.ProtocolError, match="playlist_id"):
         p.parse_command(f'{{"type":"start","duration_seconds":60,"playlist_id":{value}}}')
+
+
+def test_start_accepts_system_source():
+    line = '{"type":"start","duration_seconds":60,"playlist_id":null,"source":"system"}'
+    assert p.parse_command(line).source == "system"
+
+
+def test_silence_event_encodes():
+    assert json.loads(p.encode_event(p.SilenceEvent("2026-12-07T10:00:00+08:00"))) == {
+        "type": "silence",
+        "at": "2026-12-07T10:00:00+08:00",
+    }

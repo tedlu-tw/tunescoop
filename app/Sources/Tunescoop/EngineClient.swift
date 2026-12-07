@@ -188,6 +188,14 @@ final class EngineClient {
             environment["TUNESCOOP_ENV_FILE"] = nil
             environment["SPOTIFY_REDIRECT_URI"] = SpotifyAppSettings.redirectURI
         }
+        // The helper that records the Mac's audio is built next to the
+        // app's executable (Contents/MacOS in a packaged app).
+        if let helper = Bundle.main.executableURL?.deletingLastPathComponent()
+            .appendingPathComponent("TunescoopSystemAudio"),
+            FileManager.default.isExecutableFile(atPath: helper.path)
+        {
+            environment["TUNESCOOP_SYSTEM_AUDIO_HELPER"] = helper.path
+        }
         process.environment = environment
 
         let input = Pipe()

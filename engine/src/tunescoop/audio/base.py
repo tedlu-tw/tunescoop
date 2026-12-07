@@ -35,3 +35,14 @@ class AudioError(RuntimeError):
 
 class MicrophonePermissionError(AudioError):
     code = "mic_permission_denied"
+
+
+class SystemAudioUnavailableError(AudioError):
+    """The Mac's audio cannot be recorded here (helper missing, macOS too old)."""
+
+    code = "system_audio_unavailable"
+
+
+class SilentClip(Exception):  # noqa: N818 (not an error: nothing is playing)
+    """The clip is exact silence. For the Mac's audio this means nothing is
+    playing, or macOS is withholding the audio because access is not allowed."""
