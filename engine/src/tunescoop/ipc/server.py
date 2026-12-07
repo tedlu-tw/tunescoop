@@ -25,6 +25,9 @@ from spotipy.oauth2 import SpotifyOauthError
 from tunescoop import config
 from tunescoop.audio.streams import make_stream
 from tunescoop.ipc.protocol import (
+    AddDoneEvent,
+    AddResultEvent,
+    AddTracksCommand,
     AuthEvent,
     AuthStatusCommand,
     CancelSignInCommand,
@@ -43,9 +46,15 @@ from tunescoop.ipc.protocol import (
     encode_event,
     parse_command,
 )
+from tunescoop.recognition.models import Track
 from tunescoop.recognition.shazamio_impl import ShazamioRecognizer
 from tunescoop.session.log import SessionLog
-from tunescoop.session.runner import SessionConfig, SessionRunner, SpotifyTarget
+from tunescoop.session.runner import (
+    SessionConfig,
+    SessionRunner,
+    SessionSetupError,
+    SpotifyTarget,
+)
 from tunescoop.spotify import auth, playlist
 
 log = logging.getLogger(__name__)
@@ -93,6 +102,7 @@ class EngineServer:
         self._runner: SessionRunner | None = None
         self._session_task: asyncio.Task[None] | None = None
         self._sign_in_task: asyncio.Task[None] | None = None
+        self._add_task: asyncio.Task[None] | None = None
         self._sign_in_cancel = threading.Event()
         self._out_closed = False
 
@@ -130,6 +140,10 @@ class EngineServer:
     def session_running(self) -> bool:
         return self._session_task is not None and not self._session_task.done()
 
+    @property
+    def adding(self) -> bool:
+        return self._add_task is not None and not self._add_task.done()
+
     async def serve(self, lines: asyncio.Queue[str | None]) -> None:
         """Handle commands from `lines` until it yields None (stdin closed)."""
         self.emit(StateEvent("idle", None))
@@ -162,6 +176,8 @@ class EngineServer:
             await self._list_playlists()
         elif isinstance(command, StartCommand):
             await self._start_session(command)
+        elif isinstance(command, AddTracksCommand):
+            self._start_adding(command)
         elif isinstance(command, StopCommand):
             if self._runner is not None and self.session_running:
                 self._runner.request_stop()
@@ -172,7 +188,11 @@ class EngineServer:
         self._sign_in_cancel.set()
         if self._runner is not None:
             self._runner.request_stop()
-        tasks = [t for t in (self._session_task, self._sign_in_task) if t and not t.done()]
+        tasks = [
+            t
+            for t in (self._session_task, self._sign_in_task, self._add_task)
+            if t and not t.done()
+        ]
         if tasks:
             _done, pending = await asyncio.wait(tasks, timeout=SHUTDOWN_GRACE_SECONDS)
             for task in pending:
@@ -274,6 +294,9 @@ class EngineServer:
         if self.session_running:
             self._error("already_running", "A session is already running.", True)
             return
+        if self.adding:
+            self._error("busy", "Songs are still being added to a playlist.", True)
+            return
         sp: spotipy.Spotify | None = None
         if command.playlist_id is not None:
             sp = await self._client()
@@ -293,6 +316,67 @@ class EngineServer:
         self._runner = runner
         self._session_task = asyncio.create_task(self._run_session(runner, cleanup))
 
+    # -- adding a list later --------------------------------------------------
+
+    def _start_adding(self, command: AddTracksCommand) -> None:
+        if self.session_running or self.adding:
+            self._error("busy", "Wait for the session or the songs being added to finish.", True)
+            return
+        self._add_task = asyncio.create_task(self._add_tracks(command))
+
+    async def _add_tracks(self, command: AddTracksCommand) -> None:
+        """Match each song on Spotify and add it, reporting one result per song."""
+        total = len(command.tracks)
+        sp = await self._client()
+        if sp is None:
+            self._error("not_signed_in", "Sign in to Spotify first.", False)
+            self.emit(AddDoneEvent(0, 0, total))
+            return
+        target = SpotifyTarget(sp, command.playlist_id)
+        try:
+            await asyncio.to_thread(target.prepare)
+        except SessionSetupError as exc:
+            self._error(exc.code, str(exc), True)
+            self.emit(AddDoneEvent(0, 0, total))
+            return
+        except SPOTIFY_ERRORS as exc:
+            self._spotify_failure(exc)
+            self.emit(AddDoneEvent(0, 0, total))
+            return
+
+        added = skipped = failed = 0
+        for index, ref in enumerate(command.tracks):
+            track = Track(ref.title, ref.artist, ref.isrc, ref.shazam_key, None, ref.apple_music_id)
+            try:
+                match = await asyncio.to_thread(target.find, track)
+                if match.candidate is None:
+                    skipped += 1
+                    self.emit(
+                        AddResultEvent(ref.shazam_key, "no_spotify_match", None, match.reason)
+                    )
+                    continue
+                result = await asyncio.to_thread(target.add, match.candidate)
+            except SPOTIFY_ERRORS as exc:
+                if _is_auth_failure(exc):
+                    # Every later song would fail the same way.
+                    self._spotify_failure(exc)
+                    failed += total - index
+                    break
+                failed += 1
+                self.emit(AddResultEvent(ref.shazam_key, "error", None, str(exc)))
+                continue
+            if result.added:
+                added += 1
+                self.emit(
+                    AddResultEvent(ref.shazam_key, "added", match.candidate.uri, match.reason)
+                )
+            else:
+                skipped += 1
+                self.emit(
+                    AddResultEvent(ref.shazam_key, "duplicate", match.candidate.uri, result.reason)
+                )
+        self.emit(AddDoneEvent(added, skipped, failed))
+
     async def _run_session(self, runner: SessionRunner, cleanup: Callable[[], object]) -> None:
         try:
             await runner.run()
@@ -304,6 +388,12 @@ class EngineServer:
             result = cleanup()
             if asyncio.iscoroutine(result):
                 await result
+
+
+def _is_auth_failure(exc: Exception) -> bool:
+    return isinstance(exc, SpotifyOauthError) or (
+        isinstance(exc, SpotifyException) and exc.http_status == 401
+    )
 
 
 def _stdin_lines(loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str | None]) -> None:

@@ -269,3 +269,10 @@ def test_silent_clip_is_reported_and_not_sent_for_recognition():
     assert recognizer.calls == 1
     assert not of(events, ErrorEvent)
     assert summary.found == 1 and summary.no_match == 0
+
+
+def test_list_only_found_event_carries_details_for_adding_later():
+    song = Track("A", "Artist", "ISRC1", "key-A", "https://img", "1019650261")
+    events, _ = run_session([song], list_only=True)
+    (found,) = of(events, FoundEvent)
+    assert (found.isrc, found.shazam_key, found.apple_music_id) == ("ISRC1", "key-A", "1019650261")

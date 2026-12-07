@@ -6,6 +6,12 @@ struct ScoopRow: View {
     /// Opens a Spotify search for a song that was only listed.
     let onOpen: () -> Void
 
+    private var accessibilityText: String {
+        var text = "\(scoop.title) by \(scoop.artist), \(scoop.wasAdded ? "added" : "found")"
+        if let note = scoop.note, !scoop.wasAdded { text += ", \(note)" }
+        return text
+    }
+
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             AsyncImage(url: scoop.coverURL) { phase in
@@ -32,6 +38,13 @@ struct ScoopRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if let note = scoop.note, !scoop.wasAdded {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
             if scoop.wasAdded {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Theme.accent)
@@ -47,7 +60,7 @@ struct ScoopRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(scoop.title) by \(scoop.artist), \(scoop.wasAdded ? "added" : "found")")
+        .accessibilityLabel(accessibilityText)
         .accessibilityAction(named: "Search in Spotify") {
             if !scoop.wasAdded { onOpen() }
         }

@@ -18,6 +18,8 @@ EVENTS = [
     p.NoMatchEvent("2026-12-06T21:00:00+08:00"),
     p.ErrorEvent("rate_limited", "Slow down.", True),
     p.SummaryEvent(1, 2, 3, 900),
+    p.AddResultEvent("123", "added", "spotify:track:x", "ISRC match"),
+    p.AddDoneEvent(3, 1, 0),
 ]
 
 # Field names per type, as in the protocol table. The Swift models mirror these.
@@ -26,11 +28,13 @@ EXPECTED_FIELDS = {
     "playlists": {"items"},
     "state": {"state", "remaining_seconds"},
     "scoop": {"title", "artist", "cover_url", "spotify_uri", "at"},
-    "found": {"title", "artist", "cover_url", "at"},
+    "found": {"title", "artist", "cover_url", "at", "isrc", "shazam_key", "apple_music_id"},
     "skipped": {"title", "artist", "reason"},
     "no_match": {"at"},
     "error": {"code", "message", "recoverable"},
     "summary": {"added", "skipped", "no_match", "duration_seconds", "found"},
+    "add_result": {"shazam_key", "outcome", "spotify_uri", "detail"},
+    "add_done": {"added", "skipped", "failed"},
 }
 
 
@@ -63,6 +67,10 @@ def test_non_ascii_is_kept():
         p.StartCommand(600, "pl", "mic"),
         p.StartCommand(None, "pl", "mic"),
         p.StopCommand(),
+        p.AddTracksCommand(
+            "pl",
+            (p.TrackRef("T", "A", "123", "ISRC1", "999"), p.TrackRef("U", "B", "124")),
+        ),
     ],
     ids=lambda c: c.type,
 )
@@ -130,3 +138,33 @@ def test_silence_event_encodes():
         "type": "silence",
         "at": "2026-12-07T10:00:00+08:00",
     }
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        (
+            '{"type":"add_tracks","tracks":[{"title":"T","artist":"A","shazam_key":"1"}]}',
+            "playlist_id",
+        ),
+        ('{"type":"add_tracks","playlist_id":"pl","tracks":[]}', "non-empty"),
+        (
+            '{"type":"add_tracks","playlist_id":"pl","tracks":[{"title":"T","artist":"A"}]}',
+            "shazam_key",
+        ),
+        (
+            '{"type":"add_tracks","playlist_id":"pl","tracks":[{"title":"T","artist":"A","shazam_key":"1","isrc":5}]}',
+            "strings or null",
+        ),
+    ],
+)
+def test_bad_add_tracks_raise(line, message):
+    with pytest.raises(p.ProtocolError, match=message):
+        p.parse_command(line)
+
+
+def test_add_tracks_size_is_limited():
+    track = {"title": "T", "artist": "A", "shazam_key": "1"}
+    line = json.dumps({"type": "add_tracks", "playlist_id": "pl", "tracks": [track] * 501})
+    with pytest.raises(p.ProtocolError, match="at most 500"):
+        p.parse_command(line)

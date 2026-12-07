@@ -377,7 +377,17 @@ class SessionRunner:
         if self.target is None:
             self._dedupe.mark_added(key)
             self.found += 1
-            self._emit(FoundEvent(track.title, track.artist, track.cover_url, now_iso()))
+            self._emit(
+                FoundEvent(
+                    track.title,
+                    track.artist,
+                    track.cover_url,
+                    now_iso(),
+                    isrc=track.isrc,
+                    shazam_key=track.shazam_key,
+                    apple_music_id=track.apple_music_id,
+                )
+            )
             self._record("found", track)
             return True
 
