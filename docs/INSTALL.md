@@ -43,7 +43,7 @@ Signing in lets Tunescoop read your playlists and add songs to them. It cannot p
 
 Tunescoop takes a 10-second sample every 20 seconds (Shazam allows only a few recognitions a minute), so a song can take up to about half a minute to appear. Each song is added once per session, and never twice to the same playlist.
 
-Without Spotify, each song has a button that searches for it in Spotify, and **Copy** copies the list as text. The list is cleared when you start a new session or quit Tunescoop.
+Without Spotify, each song has a button that searches for it in Spotify, and **Copy** copies the list as text. To add the songs to a playlist afterwards, click **Sign In**, choose the playlist, and click **Add to Playlist** above the list. Each song then shows a checkmark, or why it was not added. The list is cleared when you start a new session or quit Tunescoop, so add it before then.
 
 To have Tunescoop start when you log in, turn on **Open at Login** in the gear menu. You can turn it off there or in System Settings, General, Login Items.
 

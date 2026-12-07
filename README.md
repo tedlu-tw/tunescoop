@@ -146,7 +146,7 @@ swift build
 
 A waveform icon appears in the menu bar; there is no Dock icon or main window. Click it to choose a length and a playlist and start listening. The "No limit" chip listens until you press stop; the clock then counts up the time spent listening instead of down.
 
-To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. The list is not kept after the app quits; the session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
+To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. To put the songs in a playlist afterwards, sign in, choose the playlist, and click "Add to Playlist" above the list: each song goes through the same matching as during a session, and its row then shows a checkmark, "Already in playlist", "Not on Spotify", or "Not added" (an error; clicking the button again retries those). The list is not kept after the app quits; the session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
 
 ### Open at login
 
@@ -170,9 +170,9 @@ Microphone permission belongs to the app that launched Tunescoop (your terminal 
 
 `python -m tunescoop serve` reads one JSON command per line on stdin and writes one JSON event per line on stdout. Logs go to stderr only.
 
-Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`, `list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`: `"mic"` or `"system"`), `stop`. `duration_seconds` is a positive integer, or `null` for no time limit; it must be present. `playlist_id` is a playlist ID, or `null` to list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry `remaining_seconds: null` while listening.
+Commands: `auth_status`, `sign_in`, `cancel_sign_in`, `sign_out`, `list_playlists`, `start` (`duration_seconds`, `playlist_id`, `source`: `"mic"` or `"system"`), `add_tracks` (`playlist_id`, `tracks`: up to 500 objects with `title`, `artist`, `shazam_key`, and optionally `isrc` and `apple_music_id`, as `found` events give them), `stop`. `duration_seconds` is a positive integer, or `null` for no time limit; it must be present. `playlist_id` is a playlist ID, or `null` to list songs without Spotify (no sign-in needed); it must be present too. With no limit, `state` events carry `remaining_seconds: null` while listening.
 
-Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only), `skipped`, `no_match`, `silence` (a silent clip of the Mac's audio), `error`, `summary` (with `found` counting listed songs). Field names are in `engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors them. `playlists` lists only playlists you own or collaborate on.
+Events: `auth`, `playlists`, `state`, `scoop`, `found` (list only; also carries `isrc`, `shazam_key` and `apple_music_id`), `skipped`, `no_match`, `silence` (a silent clip of the Mac's audio), `add_result` (one per song from `add_tracks`: `outcome` is `added`, `duplicate`, `no_spotify_match` or `error`), `add_done` (with `added`, `skipped` and `failed` counts), `error`, `summary` (with `found` counting listed songs). Field names are in `engine/src/tunescoop/ipc/protocol.py`; the app's `Models.swift` mirrors them. `playlists` lists only playlists you own or collaborate on.
 
 To try it by hand:
 
