@@ -3,12 +3,13 @@ import asyncio
 import pytest
 from spotipy.exceptions import SpotifyException
 
-from tunescoop.audio.base import AudioError, MicrophonePermissionError
+from tunescoop.audio.base import AudioError, MicrophonePermissionError, SilentClip
 from tunescoop.ipc.protocol import (
     ErrorEvent,
     FoundEvent,
     NoMatchEvent,
     ScoopEvent,
+    SilenceEvent,
     SkippedEvent,
     StateEvent,
     SummaryEvent,
@@ -239,3 +240,32 @@ def test_list_only_song_heard_again_after_window_is_skipped():
     )
     assert [e.reason for e in of(events, SkippedEvent)] == ["duplicate"]
     assert (summary.found, summary.skipped) == (1, 1)
+
+
+class CountingRecognizer(ScriptedRecognizer):
+    def __init__(self, script):
+        super().__init__(script)
+        self.calls = 0
+
+    async def recognize(self, wav):
+        self.calls += 1
+        return await super().recognize(wav)
+
+
+def test_silent_clip_is_reported_and_not_sent_for_recognition():
+    source = FakeSource(errors=[SilentClip("quiet"), SilentClip("quiet"), None])
+    events = []
+    recognizer = CountingRecognizer([track("A")])
+    runner = SessionRunner(
+        SessionConfig(duration_seconds=5.0, playlist_id=None, source="system", **FAST),
+        source=source,
+        recognizer=recognizer,
+        target=None,
+        emit=events.append,
+    )
+    recognizer.runner = runner
+    summary = asyncio.run(asyncio.wait_for(runner.run(), 10))
+    assert len(of(events, SilenceEvent)) == 2
+    assert recognizer.calls == 1
+    assert not of(events, ErrorEvent)
+    assert summary.found == 1 and summary.no_match == 0

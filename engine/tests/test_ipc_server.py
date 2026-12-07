@@ -25,11 +25,14 @@ class FakeRunner:
         self.emit(StateEvent("idle", None))
 
 
-def run_server(lines, monkeypatch, signed_in=True, delay=0.05):
+def run_server(lines, monkeypatch, signed_in=True, delay=0.05, configs=None):
     out = io.StringIO()
     cleaned = []
 
     def factory(cfg, sp, emit):
+        if configs is not None:
+            configs.append(cfg)
+
         async def cleanup():
             cleaned.append(
                 (cfg.playlist_id, sp is not None) if cfg.playlist_id is None else cfg.playlist_id
@@ -135,3 +138,10 @@ def test_list_only_session_needs_no_sign_in(monkeypatch):
     assert not any(e["type"] == "auth" for e in events)
     assert "state:listening" in types(events)
     assert cleaned == [(None, False)]  # no Spotify client was built
+
+
+def test_start_passes_the_source_to_the_session(monkeypatch):
+    configs = []
+    start = '{"type":"start","duration_seconds":60,"playlist_id":null,"source":"system"}'
+    run_server([start, '{"type":"stop"}'], monkeypatch, configs=configs)
+    assert [c.source for c in configs] == ["system"]

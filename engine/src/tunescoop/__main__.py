@@ -10,13 +10,14 @@ import sys
 import time
 
 from tunescoop import config
-from tunescoop.audio.mic import MicrophoneStream
+from tunescoop.audio.streams import SOURCES, make_stream
 from tunescoop.ipc.protocol import (
     ErrorEvent,
     Event,
     FoundEvent,
     NoMatchEvent,
     ScoopEvent,
+    SilenceEvent,
     SkippedEvent,
     StateEvent,
     SummaryEvent,
@@ -91,6 +92,8 @@ class _ConsolePrinter:
             print(f"[{stamp}] skipped    {event.title} - {event.artist} ({reason})")
         elif isinstance(event, NoMatchEvent):
             print(f"[{stamp}] no match")
+        elif isinstance(event, SilenceEvent):
+            print(f"[{stamp}] silence")
         elif isinstance(event, ErrorEvent):
             tail = "will retry" if event.recoverable else "stopping"
             print(f"[{stamp}] error      {event.code}: {event.message} ({tail})")
@@ -109,7 +112,7 @@ async def _run_session(cfg: SessionConfig) -> int:
     recognizer = ShazamioRecognizer()
     runner = SessionRunner(
         cfg,
-        source=MicrophoneStream(),
+        source=make_stream(cfg.source),
         recognizer=recognizer,
         target=SpotifyTarget(sp, cfg.playlist_id) if sp and cfg.playlist_id else None,
         emit=_ConsolePrinter(),
@@ -146,6 +149,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     cfg = SessionConfig(
         duration_seconds=None if args.minutes is None else args.minutes * 60,
         playlist_id=args.playlist,
+        source=args.source,
         clip_seconds=args.clip_seconds or defaults.clip_seconds,
         interval_seconds=args.interval_seconds or defaults.interval_seconds,
         dedupe_window_seconds=args.dedupe_window or defaults.dedupe_window_seconds,
@@ -174,6 +178,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--minutes", type=float, help="how long to listen (default: until Ctrl-C)")
     p_run.add_argument(
         "--playlist", help="playlist ID (see `playlists`); leave out to list songs without Spotify"
+    )
+    p_run.add_argument(
+        "--source",
+        choices=SOURCES,
+        default="mic",
+        help="mic: the microphone (default); system: what the Mac is playing (macOS 14.2+)",
     )
     p_run.add_argument("--clip-seconds", type=float, help="length of each clip (default 10)")
     p_run.add_argument(

@@ -29,13 +29,19 @@ import spotipy
 from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOauthError
 
-from tunescoop.audio.base import AudioError, MicrophonePermissionError, StreamingAudioSource
+from tunescoop.audio.base import (
+    AudioError,
+    MicrophonePermissionError,
+    SilentClip,
+    StreamingAudioSource,
+)
 from tunescoop.ipc.protocol import (
     ErrorEvent,
     Event,
     FoundEvent,
     NoMatchEvent,
     ScoopEvent,
+    SilenceEvent,
     SkippedEvent,
     SkipReason,
     StateEvent,
@@ -58,10 +64,12 @@ MAX_BACKOFF_SECONDS = 60.0
 @dataclass(frozen=True)
 class SessionConfig:
     """`duration_seconds` None means no time limit: run until stopped.
-    `playlist_id` None means list songs only, without Spotify."""
+    `playlist_id` None means list songs only, without Spotify. `source` is
+    "mic" or "system" (what the Mac is playing)."""
 
     duration_seconds: float | None
     playlist_id: str | None
+    source: str = "mic"
     clip_seconds: float = 10.0
     interval_seconds: float = 20.0
     dedupe_window_seconds: float = 180.0
@@ -209,6 +217,7 @@ class SessionRunner:
         if self._log:
             self._log.start(
                 playlist_id=self.config.playlist_id,
+                source=self.config.source,
                 duration_seconds=self.config.duration_seconds,
                 clip_seconds=self.config.clip_seconds,
                 interval_seconds=self.config.interval_seconds,
@@ -323,12 +332,17 @@ class SessionRunner:
             await asyncio.to_thread(self.source.stop)
             await asyncio.to_thread(self.source.start)
         except AudioError as exc:
-            log.warning("Could not restart the microphone: %s", exc)
+            log.warning("Could not restart the audio input: %s", exc)
 
     async def _process_clip(self) -> bool:
         """Handle one clip. Returns False after a recoverable error."""
         try:
             wav = self.source.latest_clip(self.config.clip_seconds)
+        except SilentClip:
+            # Nothing to identify; Shazam's limited requests are kept for sound.
+            self._emit(SilenceEvent(now_iso()))
+            self._record("silence")
+            return True
         except MicrophonePermissionError as exc:
             self._error(ErrorEvent(exc.code, str(exc), recoverable=False))
             return False
