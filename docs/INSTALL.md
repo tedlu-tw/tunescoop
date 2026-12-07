@@ -45,6 +45,10 @@ Tunescoop takes a 10-second sample every 20 seconds (Shazam allows only a few re
 
 Without Spotify, each song has a button that searches for it in Spotify, and **Copy** copies the list as text. The list is cleared when you start a new session or quit Tunescoop.
 
+## Updates
+
+When a new version is out, Tunescoop shows "Tunescoop X is available" in its menu. Click **Download**, open the new disk image, and drag Tunescoop onto Applications again, choosing **Replace**. Your settings and Spotify sign-in are kept. You may need to approve it with **Open Anyway** again, and macOS may ask again for microphone or audio recording access. To check yourself, use **Check for Updates…** in the gear menu.
+
 ## If something goes wrong
 
 - **Tunescoop asks you to allow microphone access**: click **Open System Settings** in its notice (or go to Privacy & Security, Microphone) and turn on Tunescoop.
@@ -54,6 +58,6 @@ Without Spotify, each song has a button that searches for it in Spotify, and **C
 
 ## Privacy
 
-Everything runs on your Mac. Audio samples go only to Shazam for recognition and are not saved, and Tunescoop talks only to Shazam and Spotify. There is no analytics. Your Spotify sign-in is stored in `~/Library/Application Support/Tunescoop/`, readable only by your Mac user.
+Everything runs on your Mac. Audio samples go only to Shazam for recognition and are not saved, and Tunescoop talks only to Shazam, Spotify, and GitHub (once a day, to see whether a new version is out; you can turn this off in the gear menu). There is no analytics. Your Spotify sign-in is stored in `~/Library/Application Support/Tunescoop/`, readable only by your Mac user.
 
 To remove Tunescoop, quit it from the gear menu, delete it from Applications, and delete the folder above.
