@@ -137,7 +137,13 @@ final class SessionViewModel {
 
     // UI
     private(set) var banners: [Banner] = []
-    var isPopoverVisible = false
+    var isPopoverVisible = false {
+        // Login items can be changed in System Settings too.
+        didSet { if isPopoverVisible { refreshLoginItem() } }
+    }
+
+    // Open at login
+    private(set) var loginItemStatus: LoginItem.Status = LoginItem.isAvailable ? LoginItem.status : .off
 
     @ObservationIgnored private let engine: EngineClient
 
@@ -358,6 +364,35 @@ final class SessionViewModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: - Open at login
+
+    /// Only a packaged app can open at login.
+    var canOpenAtLogin: Bool { LoginItem.isAvailable }
+
+    var opensAtLogin: Bool { loginItemStatus != .off }
+
+    func setOpensAtLogin(_ on: Bool) {
+        do {
+            try LoginItem.set(on)
+        } catch {
+            showError(ErrorPayload(
+                code: "login_item",
+                message: "Could not change Open at Login. \(error.localizedDescription)",
+                recoverable: true
+            ))
+        }
+        refreshLoginItem()
+    }
+
+    func refreshLoginItem() {
+        guard LoginItem.isAvailable else { return }
+        loginItemStatus = LoginItem.status
+    }
+
+    func openLoginItemSettings() {
+        LoginItem.openSystemSettings()
     }
 
     // MARK: - Updates
