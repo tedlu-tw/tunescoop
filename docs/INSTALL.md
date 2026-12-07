@@ -17,7 +17,7 @@ Tunescoop is not signed by an Apple developer account, so macOS asks you to appr
 1. Double-click Tunescoop in Applications. macOS says it could not verify Tunescoop. Click **Done**.
 2. Open **System Settings**, then **Privacy & Security**. Scroll down to the message about Tunescoop and click **Open Anyway**, then confirm with your password or Touch ID.
 
-A waveform icon appears in the menu bar. Tunescoop has no Dock icon or window; click the menu bar icon to use it.
+A waveform icon appears in the menu bar. Tunescoop has no Dock icon or window; click the menu bar icon to use it. While Tunescoop is listening, the waveform is inside a filled circle.
 
 To try it before setting up Spotify, click **Listen without Spotify** and skip to step 4.
 

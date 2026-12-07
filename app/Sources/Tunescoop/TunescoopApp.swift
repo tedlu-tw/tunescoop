@@ -29,21 +29,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// The menu bar icon: a waveform, animated while listening, with the number
-/// of songs added this session.
+/// The menu bar icon: a waveform, inside a filled circle while a session is
+/// running, with the number of songs in the list.
+///
+/// The menu bar draws the label in one color (a template image), so the
+/// state is shown by the symbol's shape, not by color.
 struct MenuBarLabel: View {
     let model: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var isRunning: Bool { model.phase != .idle }
+
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "waveform")
+            Image(systemName: isRunning ? "waveform.circle.fill" : "waveform")
                 .symbolEffect(
                     .variableColor.iterative,
                     options: .repeating,
                     isActive: model.isListening && !reduceMotion
                 )
-                .foregroundStyle(model.isListening ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
             if model.addedCount > 0 {
                 Text("\(model.addedCount)")
                     .monospacedDigit()
@@ -51,10 +55,15 @@ struct MenuBarLabel: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tunescoop")
-        .accessibilityValue(
-            model.isListening
-                ? "Listening, \(model.addedCount) songs \(model.sessionIsListOnly ? "found" : "added")"
-                : "Idle"
-        )
+        .accessibilityValue(accessibilityValue)
+    }
+
+    private var accessibilityValue: String {
+        let songs = "\(model.addedCount) songs \(model.sessionIsListOnly ? "found" : "added")"
+        switch model.phase {
+        case .listening: return "Listening, \(songs)"
+        case .stopping: return "Stopping, \(songs)"
+        case .idle: return "Idle"
+        }
     }
 }
