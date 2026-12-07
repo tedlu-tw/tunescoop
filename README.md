@@ -146,6 +146,10 @@ A waveform icon appears in the menu bar; there is no Dock icon or main window. C
 
 To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. The list is not kept after the app quits; the session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
 
+### Open at login
+
+In a packaged app, "Open at Login" in the gear menu makes Tunescoop a login item through `SMAppService.mainApp` (macOS 13+). macOS lists it under System Settings, General, Login Items, where it can also be turned off; the menu reads the current setting each time the popover opens. If macOS wants the login item approved, the popover says so and opens that page. Development runs are not app bundles and do not show the option.
+
 ### Updates
 
 A packaged app checks GitHub for a newer release: at launch, and then every hour it looks whether a day has passed since the last successful check, so a Mac that was asleep or offline catches up. When the latest release is newer than the app, the popover shows "Tunescoop X is available" with a Download button that opens the release page. Dismissing the notice keeps that version from being offered again. The gear menu has "Check for Updates…", a switch for the automatic check, and the app's version. Development runs have no version to compare and do not check. The request is a plain call to `https://api.github.com/repos/<owner>/<repo>/releases/latest`; it sends nothing about you beyond what any web request does (your IP address and a "Tunescoop/<version>" user agent).
