@@ -148,7 +148,7 @@ swift build
 
 A waveform icon appears in the menu bar; there is no Dock icon or main window. Click it to choose a length and a playlist and start listening. The "No limit" chip listens until you press stop; the clock then counts up the time spent listening instead of down.
 
-To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. To put the songs in a playlist afterwards, sign in, choose the playlist, and click "Add to Playlist" above the list: each song goes through the same matching as during a session, and its row then shows a checkmark, "Already in playlist", "Not on Spotify", or "Not added" (an error; clicking the button again retries those). The list is not kept after the app quits; the session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
+To use Tunescoop without Spotify, click "Listen without Spotify" on the sign-in card. Songs are then only listed in the popover. The button next to each one opens a Spotify search for its title and artist (in the Spotify app if it is installed, otherwise on open.spotify.com): Shazam gives a Spotify search link, not the track itself. "Copy" copies the session's songs as text, one "Title – Artist" per line. To put the songs in a playlist afterwards, sign in, choose the playlist, and click "Add to Playlist" above the list: each song goes through the same matching as during a session, and its row then shows a checkmark, "Already in playlist", "Not on Spotify", or "Not added" (an error; clicking the button again retries those). The list is kept after the app quits, in `~/Library/Application Support/Tunescoop/found-songs.json` (readable only by you), and shows as "Found last time" when Tunescoop opens again. It is replaced when the next session starts, and removed by "Clear Found Songs" in the gear menu or when a session adds songs to Spotify directly. The session log keeps every song found. Quit from the gear menu. Quitting also stops the engine.
 
 ### Open at login
 
@@ -259,7 +259,7 @@ From `app/`: `swift build`.
 
 ## Privacy
 
-Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The engine makes network calls only to Shazam (for recognition), the Spotify Web API, and, when a song's names differ from Spotify's, Apple's lookup service (it sends only the Apple Music track ID). The app also asks GitHub once a day whether a newer release exists; you can turn that off in the gear menu. There is no analytics.
+Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The songs found without Spotify are saved on the Mac (see section 9) until the next session or until you clear them. The engine makes network calls only to Shazam (for recognition), the Spotify Web API, and, when a song's names differ from Spotify's, Apple's lookup service (it sends only the Apple Music track ID). The app also asks GitHub once a day whether a newer release exists; you can turn that off in the gear menu. There is no analytics.
 
 ## License
 

@@ -43,7 +43,7 @@ Signing in lets Tunescoop read your playlists and add songs to them. It cannot p
 
 Tunescoop takes a 10-second sample every 20 seconds (Shazam allows only a few recognitions a minute), so a song can take up to about half a minute to appear. Each song is added once per session, and never twice to the same playlist.
 
-Without Spotify, each song has a button that searches for it in Spotify, and **Copy** copies the list as text. To add the songs to a playlist afterwards, click **Sign In**, choose the playlist, and click **Add to Playlist** above the list. Each song then shows a checkmark, or why it was not added. The list is cleared when you start a new session or quit Tunescoop, so add it before then.
+Without Spotify, each song has a button that searches for it in Spotify, and **Copy** copies the list as text. To add the songs to a playlist afterwards, click **Sign In**, choose the playlist, and click **Add to Playlist** above the list. Each song then shows a checkmark, or why it was not added. The list stays after you quit Tunescoop and is shown as **Found last time** when you open it again. It is replaced when you start a new session; to remove it sooner, choose **Clear Found Songs** in the gear menu.
 
 To have Tunescoop start when you log in, turn on **Open at Login** in the gear menu. You can turn it off there or in System Settings, General, Login Items.
 
@@ -60,6 +60,6 @@ When a new version is out, Tunescoop shows "Tunescoop X is available" in its men
 
 ## Privacy
 
-Everything runs on your Mac. Audio samples go only to Shazam for recognition and are not saved, and Tunescoop talks only to Shazam, Spotify, Apple (to look up a song's length when its name is spelled differently on Spotify; only the song's Apple Music ID is sent), and GitHub (once a day, to see whether a new version is out; you can turn this off in the gear menu). There is no analytics. Your Spotify sign-in is stored in `~/Library/Application Support/Tunescoop/`, readable only by your Mac user.
+Everything runs on your Mac. Audio samples go only to Shazam for recognition and are not saved, and Tunescoop talks only to Shazam, Spotify, Apple (to look up a song's length when its name is spelled differently on Spotify; only the song's Apple Music ID is sent), and GitHub (once a day, to see whether a new version is out; you can turn this off in the gear menu). There is no analytics. Your Spotify sign-in, and the songs found without Spotify, are stored in `~/Library/Application Support/Tunescoop/`, readable only by your Mac user.
 
 To remove Tunescoop, quit it from the gear menu, delete it from Applications, and delete the folder above.

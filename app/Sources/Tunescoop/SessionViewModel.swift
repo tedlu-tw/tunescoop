@@ -2,25 +2,6 @@ import AppKit
 import Observation
 import SwiftUI
 
-struct Scoop: Identifiable, Equatable {
-    let id = UUID()
-    let title: String
-    let artist: String
-    let coverURL: URL?
-    /// The track added to the playlist; nil for a song only listed.
-    var spotifyURI: String?
-    /// A listed song's details, for adding it to a playlist later.
-    var track: TrackRef?
-    /// Why adding it later did not add it ("Already in playlist", ...).
-    var note: String?
-    /// Adding it later failed with an error and can be tried again.
-    var canRetry = false
-
-    var wasAdded: Bool { spotifyURI != nil }
-    /// A listed song that can still be added to a playlist.
-    var canBeAdded: Bool { !wasAdded && track != nil && (note == nil || canRetry) }
-}
-
 struct Banner: Identifiable, Equatable {
     enum Kind: Equatable {
         /// Dismissible; goes away after 6 seconds.
@@ -87,11 +68,15 @@ final class SessionViewModel {
     private(set) var sessionStartDate: Date?
     private(set) var sessionIsUnlimited = false
     private(set) var sessionTotalSeconds = 0
-    private(set) var scoops: [Scoop] = []
+    private(set) var scoops: [Scoop] = [] {
+        didSet { if scoops != oldValue { saveFoundList() } }
+    }
     private(set) var summary: SummaryPayload?
     private(set) var startRequested = false
     /// The current or last session lists songs without adding them.
     private(set) var sessionIsListOnly = false
+    /// The list was found before Tunescoop last quit.
+    private(set) var listIsFromEarlierLaunch = false
 
     // Choices
     var duration: DurationChoice = .minutes(30)
@@ -160,11 +145,19 @@ final class SessionViewModel {
     private(set) var loginItemStatus: LoginItem.Status = LoginItem.isAvailable ? LoginItem.status : .off
 
     @ObservationIgnored private let engine: EngineClient
+    @ObservationIgnored private let foundList: FoundListStore
 
-    init(engine: EngineClient? = nil) {
+    init(engine: EngineClient? = nil, foundList: FoundListStore = FoundListStore()) {
         let engine = engine ?? EngineClient()
         self.engine = engine
+        self.foundList = foundList
         selectedPlaylistID = UserDefaults.standard.string(forKey: "selectedPlaylistID")
+        let saved = foundList.load()
+        if !saved.isEmpty {
+            sessionIsListOnly = true
+            listIsFromEarlierLaunch = true
+            scoops = saved
+        }
         engine.onEvent = { [weak self] event in self?.handle(event) }
         engine.onStatus = { [weak self] status in self?.engineStatusChanged(status) }
         engine.onLaunch = { [weak self] in self?.engine.send(.authStatus) }
@@ -250,6 +243,7 @@ final class SessionViewModel {
         guard canStart else { return }
         let playlistID = isListOnlyMode ? nil : selectedPlaylist?.id
         sessionIsListOnly = playlistID == nil
+        listIsFromEarlierLaunch = false
         scoops = []
         summary = nil
         startRequested = true
@@ -401,6 +395,33 @@ final class SessionViewModel {
         addingDone = 0
         addingPlaylistName = playlist.name
         engine.send(.addTracks(playlistID: playlist.id, tracks: tracks))
+    }
+
+    /// Keep a list-only session's songs for the next launch. Any other
+    /// session's songs are in the playlist already, so nothing is kept.
+    private func saveFoundList() {
+        do {
+            try foundList.save(sessionIsListOnly ? scoops : [])
+        } catch {
+            showError(ErrorPayload(
+                code: "found_list",
+                message: "Could not save the found songs for next time. \(error.localizedDescription)",
+                recoverable: true
+            ))
+        }
+    }
+
+    /// Clearing is offered for a list-only session's songs while idle.
+    var canClearFoundList: Bool {
+        sessionIsListOnly && !scoops.isEmpty && phase == .idle && !startRequested && !isAddingList
+    }
+
+    /// Remove the found songs from the popover and from the saved file.
+    func clearFoundList() {
+        guard canClearFoundList else { return }
+        summary = nil
+        listIsFromEarlierLaunch = false
+        scoops = []
     }
 
     private func applyAddResult(_ payload: AddResultPayload) {
