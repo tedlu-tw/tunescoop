@@ -18,6 +18,11 @@ struct PopoverView: View {
                     .transition(.opacity)
             }
 
+            if model.loginItemStatus == .needsApproval {
+                LoginApprovalNote(model: model)
+                    .transition(.opacity)
+            }
+
             ForEach(model.banners) { banner in
                 BannerView(banner: banner, model: model)
                     .transition(.opacity)
@@ -55,6 +60,7 @@ struct PopoverView: View {
         .animation(stateAnimation, value: model.isListOnlyMode)
         .animation(stateAnimation, value: model.showsSilenceHint)
         .animation(stateAnimation, value: model.availableUpdate)
+        .animation(stateAnimation, value: model.loginItemStatus)
         .background(WindowVisibilityTracker { model.isPopoverVisible = $0 })
     }
 }
@@ -163,6 +169,13 @@ private struct HeaderRow: View {
                         .disabled(model.phase != .idle)
                     Button("Change Spotify App…", action: model.chooseAnotherSpotifyApp)
                         .disabled(model.phase != .idle)
+                    Divider()
+                }
+                if model.canOpenAtLogin {
+                    Toggle("Open at Login", isOn: Binding(
+                        get: { model.opensAtLogin },
+                        set: { model.setOpensAtLogin($0) }
+                    ))
                     Divider()
                 }
                 if model.canCheckForUpdates {
@@ -478,6 +491,27 @@ private struct EmptyScoops: View {
 }
 
 // MARK: - Banners
+
+/// Open at Login is on, but macOS wants it allowed in System Settings.
+private struct LoginApprovalNote: View {
+    let model: SessionViewModel
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Image(systemName: "person.badge.clock")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("To open Tunescoop at login, allow it in System Settings, General, Login Items.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open System Settings", action: model.openLoginItemSettings)
+                    .controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
 
 /// A newer release is on GitHub.
 private struct UpdateNotice: View {

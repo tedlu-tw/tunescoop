@@ -45,6 +45,8 @@ Tunescoop takes a 10-second sample every 20 seconds (Shazam allows only a few re
 
 Without Spotify, each song has a button that searches for it in Spotify, and **Copy** copies the list as text. The list is cleared when you start a new session or quit Tunescoop.
 
+To have Tunescoop start when you log in, turn on **Open at Login** in the gear menu. You can turn it off there or in System Settings, General, Login Items.
+
 ## Updates
 
 When a new version is out, Tunescoop shows "Tunescoop X is available" in its menu. Click **Download**, open the new disk image, and drag Tunescoop onto Applications again, choosing **Replace**. Your settings and Spotify sign-in are kept. You may need to approve it with **Open Anyway** again, and macOS may ask again for microphone or audio recording access. To check yourself, use **Check for Updates…** in the gear menu.
