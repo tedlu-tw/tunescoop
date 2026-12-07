@@ -126,6 +126,8 @@ Options: `--source` (`mic`, the default, or `system`; see below), `--clip-second
 
 macOS asks once whether the app may record the Mac's audio, and lists it under System Settings, Privacy & Security, Screen & System Audio Recording. From the command line the permission belongs to your terminal or editor. When nothing is playing, or access is not allowed, the audio is exact silence: such a clip is reported as `silence` and not sent to Shazam.
 
+The recording keeps going when you switch the Mac's output, for example from the speakers to headphones, or when a device's sample rate changes: the tap receives the mix of every app in its own fixed format. This was tested by making a new output device the default, removing it while it was in use, and changing the speakers from 48 kHz to 44.1 kHz during a recording, on macOS 26.4. If the tap's format ever does change, the helper exits with status 6 and the engine starts it again, reading the new sample rate from its header.
+
 Why 20 seconds: Shazam accepted about 3 recognitions per minute when this was measured. Shorter intervals get many requests refused, which the engine reports as `rate_limited` errors and answers by waiting longer.
 
 After a recognition or Spotify error the engine waits longer before the next clip, doubling up to 60 seconds, and keeps going. It stops on errors it cannot recover from: microphone access denied, Spotify sign-in expired, or the playlist no longer exists or cannot be changed.
