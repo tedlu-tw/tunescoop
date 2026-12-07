@@ -104,6 +104,8 @@ It checks that a made-up title finds nothing, matches a known track, adds it, an
 
 How matching works: search Spotify by ISRC first, then by title and artist, then by plain text. A result is used only if its title and artist roughly match what Shazam heard, and it is not a different version (instrumental, remix, live, and so on) unless Shazam's title says so. If the ISRC is the same, either the title or the artist matching is enough. A song is skipped if the playlist already has the same Spotify track or the same ISRC.
 
+When nothing matches, names written in another script get a second chance: Shazam may say 田馥甄 where Spotify says Hebe Tien, or "A Little Happiness" where Spotify says 小幸運. Shazam gives the song's Apple Music track ID, and Apple's public lookup service (`itunes.apple.com/lookup`) returns the song's length and its names as the US, Japanese and Korean stores spell them. A Spotify track is then accepted if its length is within 3 seconds of Apple's and either its title matches and it came from Spotify's own artist-filtered search (so Spotify links the two artist names), or it matches the title and artist as one of Apple's stores spells them. Different versions (live, remix, and so on) are still rejected. The same recording differs by milliseconds between the services; releases of one song (single, album, remaster) by up to a few seconds.
+
 ## 8. Run a listening session
 
 ```sh
@@ -251,11 +253,11 @@ From `app/`: `swift build`.
 - Song recognition uses ShazamIO, an unofficial client for Shazam's API. It can break or be rate limited without notice. Measured in December 2026, Shazam allowed about 3 recognitions per minute.
 - Spotify Development Mode needs a Premium owner and allows five users (see above).
 - Recording the Mac's audio needs macOS 14.2 or later; on older versions the app shows only the microphone.
-- When Shazam gives no ISRC and writes the artist in a different script than Spotify does (for example 田馥甄 and Hebe Tien), the song is reported as having no Spotify match instead of being added.
+- Names in another script are matched with Apple's lookup (see section 7). A song Apple has no record of, or that none of the US, Japanese and Korean stores sells, is still reported as having no Spotify match when its names differ from Spotify's.
 
 ## Privacy
 
-Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The engine makes network calls only to Shazam (for recognition) and the Spotify Web API. The app also asks GitHub once a day whether a newer release exists; you can turn that off in the gear menu. There is no analytics.
+Everything runs on your Mac. Audio is kept in memory only, whether from the microphone or the Mac. The engine makes network calls only to Shazam (for recognition), the Spotify Web API, and, when a song's names differ from Spotify's, Apple's lookup service (it sends only the Apple Music track ID). The app also asks GitHub once a day whether a newer release exists; you can turn that off in the gear menu. There is no analytics.
 
 ## License
 

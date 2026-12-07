@@ -60,6 +60,6 @@ When a new version is out, Tunescoop shows "Tunescoop X is available" in its men
 
 ## Privacy
 
-Everything runs on your Mac. Audio samples go only to Shazam for recognition and are not saved, and Tunescoop talks only to Shazam, Spotify, and GitHub (once a day, to see whether a new version is out; you can turn this off in the gear menu). There is no analytics. Your Spotify sign-in is stored in `~/Library/Application Support/Tunescoop/`, readable only by your Mac user.
+Everything runs on your Mac. Audio samples go only to Shazam for recognition and are not saved, and Tunescoop talks only to Shazam, Spotify, Apple (to look up a song's length when its name is spelled differently on Spotify; only the song's Apple Music ID is sent), and GitHub (once a day, to see whether a new version is out; you can turn this off in the gear menu). There is no analytics. Your Spotify sign-in is stored in `~/Library/Application Support/Tunescoop/`, readable only by your Mac user.
 
 To remove Tunescoop, quit it from the gear menu, delete it from Applications, and delete the folder above.
