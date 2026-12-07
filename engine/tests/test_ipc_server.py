@@ -2,9 +2,14 @@ import asyncio
 import io
 import json
 
+from spotipy.exceptions import SpotifyException
+
 from tunescoop.ipc import server as srv
 from tunescoop.ipc.protocol import StateEvent, SummaryEvent
+from tunescoop.session.runner import SessionSetupError
 from tunescoop.spotify import auth
+from tunescoop.spotify.matcher import Candidate, MatchResult
+from tunescoop.spotify.playlist import AddResult
 
 
 class FakeRunner:
@@ -145,3 +150,85 @@ def test_start_passes_the_source_to_the_session(monkeypatch):
     start = '{"type":"start","duration_seconds":60,"playlist_id":null,"source":"system"}'
     run_server([start, '{"type":"stop"}'], monkeypatch, configs=configs)
     assert [c.source for c in configs] == ["system"]
+
+
+# -- add_tracks ------------------------------------------------------------------
+
+
+class FakeAddTarget:
+    """Stands in for SpotifyTarget: songs by title decide what happens."""
+
+    def __init__(self, sp, playlist_id, prepare_error=None):
+        self.prepare_error = prepare_error
+        self.in_playlist = {"spotify:track:Dup"}
+
+    def prepare(self):
+        if self.prepare_error:
+            raise self.prepare_error
+
+    def find(self, track):
+        if track.title == "Missing":
+            return MatchResult(None, "no acceptable match (no results)")
+        if track.title == "Boom":
+            raise SpotifyException(500, -1, "server error")
+        if track.title == "Expired":
+            raise SpotifyException(401, -1, "token expired")
+        uri = f"spotify:track:{track.title}"
+        return MatchResult(Candidate(uri, track.title, (track.artist,), track.isrc), "ISRC match")
+
+    def add(self, cand):
+        if cand.uri in self.in_playlist:
+            return AddResult(False, "already in playlist")
+        self.in_playlist.add(cand.uri)
+        return AddResult(True, "added")
+
+
+def add_command(*titles):
+    tracks = [{"title": t, "artist": "A", "shazam_key": f"k-{t}"} for t in titles]
+    return json.dumps({"type": "add_tracks", "playlist_id": "pl", "tracks": tracks})
+
+
+def test_add_tracks_reports_each_song_and_a_total(monkeypatch):
+    monkeypatch.setattr(srv, "SpotifyTarget", FakeAddTarget)
+    events, _ = run_server([add_command("Song", "Dup", "Missing", "Boom")], monkeypatch)
+    results = [(e["shazam_key"], e["outcome"]) for e in events if e["type"] == "add_result"]
+    assert results == [
+        ("k-Song", "added"),
+        ("k-Dup", "duplicate"),
+        ("k-Missing", "no_spotify_match"),
+        ("k-Boom", "error"),
+    ]
+    assert [e for e in events if e["type"] == "add_done"] == [
+        {"type": "add_done", "added": 1, "skipped": 2, "failed": 1}
+    ]
+
+
+def test_add_tracks_stops_when_sign_in_expires(monkeypatch):
+    monkeypatch.setattr(srv, "SpotifyTarget", FakeAddTarget)
+    events, _ = run_server([add_command("Song", "Expired", "Later")], monkeypatch)
+    assert [e["outcome"] for e in events if e["type"] == "add_result"] == ["added"]
+    assert any(e["type"] == "error" and e["code"] == "spotify_auth" for e in events)
+    assert events[-1] == {"type": "add_done", "added": 1, "skipped": 0, "failed": 2}
+
+
+def test_add_tracks_when_playlist_cannot_be_changed(monkeypatch):
+    error = SessionSetupError("playlist_not_modifiable", "Not yours.")
+    monkeypatch.setattr(
+        srv, "SpotifyTarget", lambda sp, pl: FakeAddTarget(sp, pl, prepare_error=error)
+    )
+    events, _ = run_server([add_command("Song")], monkeypatch)
+    assert any(e["type"] == "error" and e["code"] == "playlist_not_modifiable" for e in events)
+    assert events[-1] == {"type": "add_done", "added": 0, "skipped": 0, "failed": 1}
+
+
+def test_add_tracks_when_signed_out(monkeypatch):
+    events, _ = run_server([add_command("Song", "Other")], monkeypatch, signed_in=False)
+    assert any(e["type"] == "error" and e["code"] == "not_signed_in" for e in events)
+    assert events[-1] == {"type": "add_done", "added": 0, "skipped": 0, "failed": 2}
+
+
+def test_add_tracks_refused_during_a_session(monkeypatch):
+    monkeypatch.setattr(srv, "SpotifyTarget", FakeAddTarget)
+    events, _ = run_server([START, add_command("Song"), '{"type":"stop"}'], monkeypatch)
+    assert any(e["type"] == "error" and e["code"] == "busy" for e in events)
+    assert not any(e["type"] == "add_result" for e in events)

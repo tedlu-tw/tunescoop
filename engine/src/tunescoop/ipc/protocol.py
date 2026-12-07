@@ -60,13 +60,18 @@ class ScoopEvent:
 
 @dataclass(frozen=True)
 class FoundEvent:
-    """A song identified in a session without a playlist (list only)."""
+    """A song identified in a session without a playlist (list only).
+    `isrc`, `shazam_key` and `apple_music_id` let the app send it back in
+    `add_tracks` to add it to a playlist later."""
 
     type: ClassVar[str] = "found"
     title: str
     artist: str
     cover_url: str | None
     at: str
+    isrc: str | None = None
+    shazam_key: str | None = None
+    apple_music_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +116,31 @@ class SummaryEvent:
     found: int = 0
 
 
+AddOutcome = Literal["added", "duplicate", "no_spotify_match", "error"]
+
+
+@dataclass(frozen=True)
+class AddResultEvent:
+    """One song from `add_tracks`. `detail` explains a skip or an error."""
+
+    type: ClassVar[str] = "add_result"
+    shazam_key: str
+    outcome: AddOutcome
+    spotify_uri: str | None
+    detail: str
+
+
+@dataclass(frozen=True)
+class AddDoneEvent:
+    """`add_tracks` finished. `skipped` counts duplicates and songs not on
+    Spotify; `failed` counts errors and songs not tried."""
+
+    type: ClassVar[str] = "add_done"
+    added: int
+    skipped: int
+    failed: int
+
+
 Event = (
     AuthEvent
     | PlaylistsEvent
@@ -122,6 +152,8 @@ Event = (
     | SilenceEvent
     | ErrorEvent
     | SummaryEvent
+    | AddResultEvent
+    | AddDoneEvent
 )
 
 
@@ -182,6 +214,29 @@ class StartCommand:
 
 
 @dataclass(frozen=True)
+class TrackRef:
+    """A song to add, as the `found` event described it."""
+
+    title: str
+    artist: str
+    shazam_key: str
+    isrc: str | None = None
+    apple_music_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AddTracksCommand:
+    """Match each song on Spotify and add it to the playlist."""
+
+    type: ClassVar[str] = "add_tracks"
+    playlist_id: str
+    tracks: tuple[TrackRef, ...]
+
+
+MAX_ADD_TRACKS = 500
+
+
+@dataclass(frozen=True)
 class StopCommand:
     type: ClassVar[str] = "stop"
 
@@ -193,6 +248,7 @@ Command = (
     | SignOutCommand
     | ListPlaylistsCommand
     | StartCommand
+    | AddTracksCommand
     | StopCommand
 )
 
@@ -239,7 +295,32 @@ def parse_command(line: str) -> Command:
         if source not in ("mic", "system"):
             raise ProtocolError(f"Unsupported source {source!r}; use 'mic' or 'system'.")
         return StartCommand(duration_seconds=duration, playlist_id=playlist_id, source=source)
+    if kind == AddTracksCommand.type:
+        return _parse_add_tracks(data)
     raise ProtocolError(f"Unknown command type {kind!r}.")
+
+
+def _parse_add_tracks(data: dict[str, Any]) -> AddTracksCommand:
+    playlist_id = data.get("playlist_id")
+    if not isinstance(playlist_id, str) or not playlist_id:
+        raise ProtocolError("add_tracks needs a playlist_id string.")
+    tracks = data.get("tracks")
+    if not isinstance(tracks, list) or not tracks:
+        raise ProtocolError("add_tracks needs a non-empty tracks list.")
+    if len(tracks) > MAX_ADD_TRACKS:
+        raise ProtocolError(f"add_tracks takes at most {MAX_ADD_TRACKS} tracks.")
+    refs = []
+    for item in tracks:
+        if not isinstance(item, dict):
+            raise ProtocolError("Each track must be a JSON object.")
+        fields = {k: item.get(k) for k in ("title", "artist", "shazam_key")}
+        if not all(isinstance(v, str) and v for v in fields.values()):
+            raise ProtocolError("Each track needs title, artist and shazam_key strings.")
+        optional = {k: item.get(k) for k in ("isrc", "apple_music_id")}
+        if not all(v is None or isinstance(v, str) for v in optional.values()):
+            raise ProtocolError("isrc and apple_music_id must be strings or null.")
+        refs.append(TrackRef(**fields, **optional))
+    return AddTracksCommand(playlist_id=playlist_id, tracks=tuple(refs))
 
 
 def encode_command(command: Command) -> str:
