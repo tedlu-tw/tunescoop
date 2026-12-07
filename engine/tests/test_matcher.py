@@ -1,17 +1,21 @@
 import pytest
 
+from tunescoop.recognition.apple import AppleTrack
 from tunescoop.recognition.models import Track
 from tunescoop.spotify import matcher
 
 
-def sp_track(name, artists, isrc=None, uri=None):
-    return {
+def sp_track(name, artists, isrc=None, uri=None, duration_ms=None):
+    item = {
         "name": name,
         "artists": [{"name": a} for a in artists],
         "external_ids": {"isrc": isrc} if isrc else {},
         "uri": uri or f"spotify:track:{abs(hash((name, tuple(artists)))) % 10**8}",
         "is_local": False,
     }
+    if duration_ms is not None:
+        item["duration_ms"] = duration_ms
+    return item
 
 
 class FakeSpotify:
@@ -30,8 +34,15 @@ class FakeSpotify:
         return {"tracks": {"items": []}}
 
 
-def track(title, artist, isrc=None):
-    return Track(title=title, artist=artist, isrc=isrc, shazam_key="1", cover_url=None)
+def track(title, artist, isrc=None, apple_music_id=None):
+    return Track(
+        title=title,
+        artist=artist,
+        isrc=isrc,
+        shazam_key="1",
+        cover_url=None,
+        apple_music_id=apple_music_id,
+    )
 
 
 def test_isrc_match_is_used_first():
@@ -137,3 +148,79 @@ def test_split_artists():
 def test_local_and_incomplete_items_are_ignored():
     assert matcher.parse_candidate({"name": "x", "uri": "u", "is_local": True}) is None
     assert matcher.parse_candidate({"name": "x"}) is None
+
+
+# -- Names in another script, with Apple's lookup ------------------------------
+
+HEBE = sp_track(
+    "小幸運 - 電影《我的少女時代》主題曲", ["Hebe Tien"], uri="hebe", duration_ms=265521
+)
+COVER = sp_track("小幸運", ["Ariel Tsai"], uri="cover", duration_ms=214177)
+APPLE = [
+    AppleTrack("A Little Happiness", "Hebe Tien", 265522),
+    AppleTrack("小幸運", "田馥甄", 265522),
+]
+
+
+def apple_lookup(versions):
+    calls = []
+
+    def lookup(apple_id):
+        calls.append(apple_id)
+        return versions
+
+    lookup.calls = calls
+    return lookup
+
+
+def test_artist_in_other_script_accepted_when_spotify_links_it_and_length_matches():
+    sp = FakeSpotify({'track:"小幸運" artist:"田馥甄"': [HEBE, COVER]})
+    lookup = apple_lookup(APPLE)
+    result = matcher.find_track(sp, track("小幸運", "田馥甄", apple_music_id="1"), lookup)
+    assert result.candidate.uri == "hebe"
+    assert "Spotify links the artist" in result.reason
+    assert lookup.calls == ["1"]
+
+
+def test_title_in_other_script_found_with_apple_names():
+    sp = FakeSpotify({'track:"小幸運" artist:"田馥甄"': [HEBE]})
+    result = matcher.find_track(
+        sp, track("A Little Happiness", "Hebe Tien", apple_music_id="1"), apple_lookup(APPLE)
+    )
+    assert result.candidate.uri == "hebe"
+    assert "as Apple Music names it" in result.reason
+
+
+def test_length_too_different_is_rejected():
+    longer = [AppleTrack(v.title, v.artist, v.duration_ms + 3001) for v in APPLE]
+    sp = FakeSpotify({'track:"小幸運"': [HEBE, COVER]})
+    for recognized in (
+        track("小幸運", "田馥甄", apple_music_id="1"),
+        track("A Little Happiness", "Hebe Tien", apple_music_id="1"),
+    ):
+        assert not matcher.find_track(sp, recognized, apple_lookup(longer)).matched
+
+
+def test_other_version_is_not_accepted_even_with_matching_length():
+    live = sp_track("小幸運 - Live", ["Hebe Tien"], uri="live", duration_ms=265000)
+    sp = FakeSpotify({'track:"小幸運" artist:"田馥甄"': [live]})
+    result = matcher.find_track(
+        sp, track("小幸運", "田馥甄", apple_music_id="1"), apple_lookup(APPLE)
+    )
+    assert not result.matched
+
+
+def test_apple_is_not_asked_when_the_normal_search_matches():
+    sp = FakeSpotify({"track:": [sp_track("Yesterday", ["The Beatles"], uri="y")]})
+    lookup = apple_lookup(APPLE)
+    result = matcher.find_track(sp, track("Yesterday", "The Beatles", apple_music_id="1"), lookup)
+    assert result.candidate.uri == "y"
+    assert lookup.calls == []
+
+
+def test_without_apple_id_or_apple_answer_the_result_is_no_match():
+    sp = FakeSpotify({'track:"小幸運" artist:"田馥甄"': [HEBE]})
+    assert not matcher.find_track(sp, track("小幸運", "田馥甄"), apple_lookup(APPLE)).matched
+    assert not matcher.find_track(
+        sp, track("小幸運", "田馥甄", apple_music_id="1"), apple_lookup([])
+    ).matched
